@@ -4,11 +4,13 @@
 // one Cache Storage, and Sudoku's service worker deletes every cache but its
 // own when it starts up, which would wipe a copy kept there. This worker never
 // touches Cache Storage, so Sudoku's offline copy is safe too.
-const DB = 'euchre-offline', STORE = 'pages', PAGE = 'index.html', MOVED = 'show-new-page';
+const DB = 'euchre-offline', STORE = 'pages', PAGE = 'index.html';
 const PATIENCE = 2500; // how long to wait for the newest page before showing the kept copy
+const STUCK = 3000; // a phone's storage can hang without ever answering: count that as a failure
 
 function store(mode, work) {
     return new Promise((resolve, reject) => {
+        setTimeout(() => reject(new Error('euchre: storage did not answer')), STUCK);
         const open = indexedDB.open(DB, 1);
         open.onupgradeneeded = () => open.result.createObjectStore(STORE);
         open.onerror = () => reject(open.error);
@@ -23,7 +25,7 @@ function store(mode, work) {
         };
     });
 }
-const load = (key = PAGE) => store('readonly', (s) => s.get(key));
+const load = () => store('readonly', (s) => s.get(PAGE));
 
 // The newest page from the site. A failed or odd answer counts as no answer.
 async function newest() {
@@ -36,22 +38,18 @@ async function newest() {
 const keep = (html) => store('readwrite', (s) => s.put(html, PAGE));
 const page = (html) => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 
-// A phone that already had the game may have an old page open. Note that here, and
-// show it the new page once this worker takes over. The hand in progress is saved
-// after every move, so it carries on.
+// When this replaces an earlier worker, an old page may still be open. Nothing may
+// stop the takeover then, not even broken storage, and the open page is loaded again.
+// The hand in progress is saved after every move, so it carries on.
+let replacing = false;
 self.addEventListener('install', (event) => {
     self.skipWaiting();
-    event.waitUntil((async () => {
-        const had = await load().catch(() => undefined);
-        if (!had) return keep(await newest()); // first visit: only ready once the copy is on the phone
-        await newest().then(keep).catch(() => {}); // the old copy stays if this fails
-        await store('readwrite', (s) => s.put(true, MOVED)).catch(() => {});
-    })());
+    replacing = !!self.registration.active;
+    if (!replacing) event.waitUntil(newest().then(keep)); // a first visit is only ready once the copy is on the phone
 });
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
     await self.clients.claim();
-    if (!await load(MOVED).catch(() => false)) return;
-    await store('readwrite', (s) => s.delete(MOVED));
+    if (!replacing) return;
     // Not awaited: the reloaded page is answered by this worker, which must finish starting first.
     for (const tab of await self.clients.matchAll({ type: 'window' })) tab.navigate(tab.url).catch(() => {});
 })()));
