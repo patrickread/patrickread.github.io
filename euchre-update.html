@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Update euchre</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+body { margin: 0; padding: 32px 24px; font: 18px/1.5 sans-serif; background: #fff8ea; color: #2a1512; }
+main { max-width: 480px; margin: 0 auto; }
+h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+li { margin: 8px 0; }
+a { display: block; margin-top: 24px; padding: 14px; border-radius: 9px; background: #f0b429; color: #2a1512; font-weight: bold; text-align: center; text-decoration: none; }
+a[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Update euchre</h1>
+<p>This removes the saved copy of the euchre page from this device, so the newest one can load. Your game in progress and your wins and losses stay.</p>
+<ul id="steps" aria-live="polite"></ul>
+<a id="open" href="euchre/" hidden>Open euchre</a>
+</main>
+<script>
+// Sits outside the euchre folder, so euchre's own offline worker can't answer for it.
+// Never touches localStorage, where the game and the record are kept.
+{
+    const say = (text) => { const li = document.createElement('li'); li.textContent = text; document.getElementById('steps').append(li); };
+    const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('no answer after ' + ms / 1000 + ' seconds')), ms))]);
+    const step = async (work) => { try { say(await within(work(), 8000)); return true; } catch (error) { say('Problem: ' + error.message); return false; } };
+    const folder = new URL('euchre/', location.href).href;
+
+    const worker = async () => {
+        if (!navigator.serviceWorker) return 'This browser has no saved copy of the page.';
+        const old = (await navigator.serviceWorker.getRegistrations()).filter((r) => r.scope === folder);
+        for (const r of old) await r.unregister();
+        return old.length ? 'The old saved page is switched off.' : 'No old saved page was switched on.';
+    };
+    const copy = () => new Promise((resolve, reject) => {
+        const gone = indexedDB.deleteDatabase('euchre-offline');
+        gone.onsuccess = () => resolve('The saved copy is deleted.');
+        gone.onerror = () => reject(new Error('the saved copy could not be deleted'));
+        gone.onblocked = () => resolve('The saved copy will be deleted once other euchre tabs are closed.');
+    });
+    const latest = async () => {
+        for (const page of ['', 'index.html']) { // both addresses, past the browser's own cache
+            const answer = await fetch(folder + page, { cache: 'reload' });
+            if (!answer.ok) throw new Error('the site answered ' + answer.status);
+            if (!(await answer.text()).includes("'DEALER'")) throw new Error('the site sent an old page');
+        }
+        return 'The newest euchre is ready.';
+    };
+    (async () => {
+        await step(worker);
+        await step(copy);
+        if (!await step(latest)) say('Please take a screenshot of this page.');
+        document.getElementById('open').hidden = false;
+    })();
+}
+</script>
+</body>
+</html>
