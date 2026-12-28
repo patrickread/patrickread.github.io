@@ -405,7 +405,7 @@ const D = (() => {
       : suit(o.suit, x + w / 2 - 12, y + 5, 24) + text(x + w / 2, y + h - 6, label, 13, { a: 'middle', w: 700, f: ink });
     return tap(a, o.say || label, rect(x, y + 3, w, h, '#000', 9, 'opacity=".25"') + rect(x, y, w, h, f, 9, o.ring ? `stroke="${HINT}" stroke-width="5"` : o.quiet ? `stroke="${C.cream}" stroke-width="1.5"` : '') + body);
   }
-  const puck = (x, y) => `<g id="puck">${rect(x - 29, y - 9, 58, 18, C.cream, 5, `stroke="${C.cardRed}" stroke-width="2"`)}${text(x, y + 4.8, 'DEALER', 13, { a: 'middle', w: 700, f: C.cardRed })}</g>`;
+  const puck = (x, y) => `<g id="puck">${rect(x - 33, y - 10.5, 66, 21, C.gold, 6, `stroke="${C.cream}" stroke-width="2"`)}${text(x, y + 5.3, 'DEALER', 15, { a: 'middle', w: 700, f: C.ink })}</g>`;
   const bubble = (x, y, s, a) => { const w = s.length * 8.4 + 22, l = a === 'start' ? x : a === 'end' ? x - w : x - w / 2; return rect(l, y, w, 28, C.cream, 14) + text(l + w / 2, y + 19.5, s, 16, { a: 'middle', w: 700, f: C.ink }); };
   function wrap(s, n) { const out = ['']; for (const w of s.split(' ')) (out.at(-1) + ' ' + w).trim().length > n ? out.push(w) : out[out.length - 1] = (out.at(-1) + ' ' + w).trim(); return out; }
 
@@ -521,7 +521,7 @@ const D = (() => {
     const tall = learn && !wide ? 110 : 0, py = wide ? (learn ? 72 : 92) : handY - 150 - tall, top = hh + 6, bottom = wide ? handY - 6 : py - 4, cy = top + 54 + (bottom - top - 54) / 2;
     const reach = Math.min(cx - 38, 190), bx = wide ? W - side + 10 : (W - 362) / 2, bw = wide ? side - 22 : 362;
     const by = wide ? (learn ? 252 : py + 52) : py + tall + 36;
-    const me = wide ? [bx + 24, H - 31] : [38, py - 32], spots = [me, [cx - reach, cy - 6], [cx - 52, top + 28], [cx + reach, cy - 6]];
+    const me = wide ? [bx + 24, H - 35] : [38, py - 32], spots = [me, [cx - reach, cy - 6], [cx - 52, top + 28], [cx + reach, cy - 6]];
     const w = Math.min(74, (bottom - top - 54) / 2.98), h = w / .7, at = [[0, w * .72, 2], [-w * 1.05, 0, -5], [0, -w * .72, -2], [w * 1.05, 0, 4]];
     const cards = arrange(g.hands[0], g.trump), n = cards.length, room = Math.min(362, W - side - 28), step = n > 1 ? Math.min(73, (room - 70) / (n - 1)) : 0, x0 = cx - (step * (n - 1) + 70) / 2;
     const mine = g.turn === 0 && !ui.view && !waits(g, ui), ok = mine ? E.actions(g).filter(a => a.t === 'play' || a.t === 'discard') : [];
@@ -559,8 +559,8 @@ const D = (() => {
       let q = head(p, x, y, r, lit ? C.cream : team(p), lit);
       const note = away ? 'sits out' : up ? 'your partner' : '';
       if (up) q += text(x + 36, y - 1, WHO[p], 17, { w: 700 }) + text(x + 36, y + 17, note, 14, { f: '#ffd9a8' });
-      else if (!p) q += text(x + 32, y - 3, 'You', 17, { w: 700 }) + text(x + 32, y + 14, away ? note : g.dealer ? '' : 'you’re the dealer', 14, { f: '#ffd9a8' });
-      else q += text(x, y + 47, WHO[p], 17, { w: 700, a: 'middle' }) + text(x, y + 63, note, 14, { a: 'middle', f: '#ffd9a8' });
+      else if (!p) q += text(x + 34, away ? y - 3 : y + 3, 'You', 17, { w: 700 }) + (away ? text(x + 34, y + 14, note, 14, { f: '#ffd9a8' }) : '');
+      else q += text(x, y + 49, WHO[p], 17, { w: 700, a: 'middle' }) + text(x, y + 65, note, 14, { a: 'middle', f: '#ffd9a8' });
       if (p) for (let i = 0; i < n; i++) { const b = L.stack(p, i, n); q += card(-1, b.x, b.y, 24, { id: `s${p}_${i}` }); }
       s += `<g role="img" aria-label="${WHO[p]}${g.dealer === p ? ', dealer' : ''}${note ? ', ' + note : ''}, ${n} cards"${away ? ' opacity=".5"' : ''}>${q}</g>`;
     });
@@ -569,7 +569,6 @@ const D = (() => {
     const u = L.up;
     if (g.phase === 'bid1' || g.phase === 'discard' && !g.hands[0].includes(g.up)) {
       s += card(g.up, u.x, u.y, 64, { id: 'up' });
-      if (g.phase === 'bid1') s += `<g id="cap">` + text(cx, cy + 64, g.dealer ? `${WHO[g.dealer]} deals and would take it` : 'You deal, so you would take it', 15, { a: 'middle', w: g.dealer ? 500 : 700 }) + '</g>';
     } else if (g.phase === 'bid2' || g.phase === 'thrownIn') s += card(-1, u.x, u.y, 64, { id: 'down' }) + text(cx, cy + 64, cap(SUIT[g.up / 6 | 0]) + ' turned down', 15, { a: 'middle' });
     g.trick.forEach(({ p, c }) => { const b = L.trick(p), h = b.w / .7, win = g.phase === 'trickEnd' && g.won === p; s += (win ? `<g id="win"><g transform="translate(${b.x} ${b.y}) rotate(${b.rot} ${b.w / 2} ${h / 2})">${rect(-5, -5, b.w + 10, h + 10, C.gold, 11)}</g></g>` : '') + card(c, b.x, b.y, b.w, { rot: b.rot, t: T_, id: 't' + p }); });
     if (intro(g, ui)) { // beginner mode: the trump cards in order
@@ -609,7 +608,7 @@ const D = (() => {
     // your hand
     const sit = g.out === 0, soon = learn && g.phase === 'bid1';
     L.cards.forEach(c => { const b = L.hand[c]; s += card(c, b.x, b.y, 70, { id: 'h' + c, t: soon ? g.up / 6 | 0 : T_, may: soon, a: b.a && JSON.stringify(b.a), dim: sit || L.ok.length > 0 && !b.a, ring: !!pick && pick.c === c }); });
-    if (sit) { const tag = 'Goose is going alone, so you sit out'; s += wide ? text(mx, H - 62, tag, 14, { a: 'middle', f: '#ffd9a8' }) : learn ? '' : text(cx, handY - 12, tag, 14, { a: 'middle', f: '#ffd9a8' }); }
+    if (sit) { const tag = 'Goose is going alone, so you sit out'; s += wide ? text(mx, H - 66, tag, 14, { a: 'middle', f: '#ffd9a8' }) : learn ? '' : text(cx, handY - 12, tag, 14, { a: 'middle', f: '#ffd9a8' }); }
     return { box, svg: s + '<g id="fx"></g>' + overlay(g, ui, W, H, wide) };
   }
   function arrange(hand, t) { // trump first, then the other suits, colors apart where possible
@@ -651,7 +650,7 @@ const M = (() => {
       }
       add(end - 60, 370, LINE, [fly(B.up, from, 0), fly(B.up, B.up, .65), fly(B.up, B.up, 1, 1, 0)], { svg: copy(-1, B.up) });
       add(end + 310, 140, SLOW, [fly(B.up, B.up, 0, 1, 0), fly(B.up, B.up, 1)], { id: 'up' });
-      for (const id of ['cap', 'words']) add(end + 330, 160, LINE, [pop(0, 0, 0, 1, 0), pop(0, 0, 1, 1)], { id });
+      add(end + 330, 160, LINE, [pop(0, 0, 0, 1, 0), pop(0, 0, 1, 1)], { id: 'words' });
       return { ...done(), hold: true };
     }
     let t0 = 0;
