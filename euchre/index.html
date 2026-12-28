@@ -16,6 +16,9 @@ html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;backgrou
 [data-a]{cursor:pointer;outline:none}
 [data-a]:focus-visible{outline:3px solid #6fb4dc;outline-offset:2px}
 [data-a]:active{opacity:.8}
+@keyframes turn{50%{opacity:.25}}
+.lit{animation:turn 1.3s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.lit{animation:none}}
 #live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 noscript{display:block;padding:24px;font:18px/1.5 serif}
 </style>
@@ -238,9 +241,111 @@ const E = (() => {
 })();
 </script>
 <script>
+/* Beginner mode: what the owl says. tip() explains the moment, hint() suggests a move and why.
+   Only your own cards and what is on the table are used, never the hidden hands. */
+const T = (() => {
+  const WHO = ['You', 'Pig', 'Goose', 'Cow'], SUIT = ['spades', 'hearts', 'clubs', 'diamonds'], ONE = ['spade', 'heart', 'club', 'diamond'], LONG = ['9', '10', 'jack', 'queen', 'king', 'ace'];
+  const an = s => (/^(8|a|e|i|o|u)/.test(s) ? 'an ' : 'a ') + s, up = s => s[0].toUpperCase() + s.slice(1);
+  const card = c => `${LONG[c % 6]} of ${SUIT[c / 6 | 0]}`, num = n => n || 'no';
+  const isTrump = (c, t) => E.suitOf(c, t) === t, right = t => t * 6 + 2, left = t => (t + 2) % 4 * 6 + 2;
+  const sides = p => p % 2 ? 'Pig and Cow' : 'you and Goose';
+
+  function tip(g, intro) {
+    const p = g.turn, me = p === 0, t = g.trump, hand = g.hands[0], s = g.up / 6 | 0, D = g.dealer;
+    switch (g.phase) {
+      case 'bid1': {
+        const n = hand.filter(c => isTrump(c, s)).length;
+        if (!me) return `Each player can say yes to this card, or pass. A yes makes ${SUIT[s]} trump, the suit that beats all others.`;
+        const l = hand.includes(left(s)) ? ` The ${card(left(s))} counts too!` : '';
+        const who = D === 0 ? `You’d also take the ${LONG[g.up % 6]}.` : D === 2 ? 'Goose would take the card, which helps you.' : `${WHO[D]} would take the card, which helps them.`;
+        return `With ${SUIT[s]} as trump you’d have ${n ? `${n} trump (starred)` : 'none'}.${l} ${who} Say yes if you two could win 3 tricks.`;
+      }
+      case 'bid2': {
+        if (!me) return `Everyone passed on ${SUIT[s]}. Now each player can pick another suit to be trump, or pass again.`;
+        const list = [0, 1, 2, 3].filter(x => x !== s).map(x => `${SUIT[x]} ${hand.filter(c => isTrump(c, x)).length}`).join(', ');
+        return `${g.stick && D === 0 ? 'The dealer has to choose now.' : 'You may pick a new trump suit.'} The trump you’d have in each: ${list}. Jacks are the best trump.`;
+      }
+      case 'discard': return me ? 'You took the card, so drop one of your six. Keep trump and aces. Running out of a suit is good, since you can trump it later.' : `${WHO[p]} takes the card into their hand and drops another one, face down.`;
+      case 'thrownIn': return 'All four players passed twice, so these cards are thrown in. The next player deals a new hand.';
+      case 'trickEnd': {
+        const c = g.trick.find(x => x.p === g.won).c, w = g.won ? `${WHO[g.won]} wins` : 'You win', led = E.suitOf(g.trick[0].c, t), next = g.won ? ` ${WHO[g.won]} leads next.` : ' You lead next.', last = g.taken.length === 4 ? '' : next;
+        if (c === right(t)) return `${w} with the jack of trump, the highest card of all.${last}`;
+        if (c === left(t)) return `${w}. The ${card(c)} is the same color as trump, so it’s the second-highest trump.${last}`;
+        if (isTrump(c, t)) return led === t ? `${w}. The ${card(c)} was the highest trump played.${last}` : `${w}. The ${card(c)} is trump, and any trump beats the other suits.${last}`;
+        return `${w}. The ${card(c)} was the highest ${ONE[led]}, and nobody played trump.${last}`;
+      }
+      case 'play': {
+        const m = g.maker, k = m % 2, first = !g.trick.length;
+        if (intro) return `${WHO[m]} made ${SUIT[t]} trump${g.alone ? (m ? ', playing alone' : ', and you play alone') : ''}. ${up(k ? 'Pig and Cow' : 'your side')} must win 3 of the 5 tricks. ${k ? 'If they fall short, you score 2.' : 'If you fall short, they score 2.'}${g.alone && !k ? ' All 5 scores 4.' : ''}`;
+        if (g.out === 0) return 'Goose is going alone, so you sit this hand out. Winning all 5 tricks alone scores 4 points.';
+        if (first) {
+          if (!me) return g.taken.length ? `${WHO[p]} won the last trick, so ${WHO[p]} leads this one with any card.` : `The player after the dealer leads first. ${WHO[p]} can play any card.`;
+          return `${g.taken.length ? 'You won, so you lead with any card.' : 'You lead first, with any card.'} The others must follow its suit if they can. The highest trump wins, or else the highest of that suit.`;
+        }
+        const lead = g.trick[0], led = E.suitOf(lead.c, t), b = E.best(g.trick, t), now = b.p === 0 ? 'You’re winning so far.' : `${WHO[b.p]} is winning with the ${card(b.c)}.`;
+        if (!me) return `${WHO[p]} must play ${an(ONE[led])} if they have one. ${now}`;
+        const L = E.legal(hand, g.trick, t), follow = E.suitOf(L[0], t) === led, lj = hand.includes(left(t)) ? left(t) : -1;
+        const what = lead.c === left(t) ? `The ${card(lead.c)} counts as ${an(ONE[t])}, so ${an(ONE[t])} was led` : `${up(an(ONE[led]))} was led`;
+        if (follow) {
+          const j = L.includes(lj) ? ` Your ${card(lj)} counts as ${an(ONE[t])}.` : '';
+          return `${what}, ` + (L.length === 1 ? `and your only one is the ${card(L[0])}.` : 'and you have some, so you must play one.') + j + ` ${now}`;
+        }
+        const j = lj >= 0 && (lj / 6 | 0) === led ? ` The ${card(lj)} is trump now, not ${an(ONE[led])}.` : '';
+        return `You have no ${SUIT[led]}, so play anything.${led === t ? ' Nothing you have can win this one.' : L.some(c => isTrump(c, t)) ? L.some(c => E.power(c, t, led) > E.power(b.c, t, led)) ? ' A trump could win it.' : ' Your trump isn’t high enough to win it.' : ' With no trump, you can’t win this one.'}${j} ${now}`;
+      }
+    }
+    return '';
+  }
+
+  function strength(g, s, take) { // what you would hold with s as trump
+    const h = take ? [...g.hands[0], g.up] : g.hands[0], tr = h.filter(c => isTrump(c, s)), aces = h.filter(c => c % 6 === 5 && !isTrump(c, s)).length;
+    return { n: tr.length, top: tr.includes(right(s)), aces, words: `${num(tr.length)} trump${tr.includes(right(s)) ? tr.length > 1 ? ' (including the top jack)' : ' (the top jack)' : ''}${aces ? ` and ${aces} other ace${aces > 1 ? 's' : ''}` : ''}` };
+  }
+  function hint(g) {
+    const a = E.decide(E.info(g, 0)), t = g.trump, s = g.up / 6 | 0; let say = '';
+    if (a.t === 'pass') {
+      const x = g.phase === 'bid1' ? strength(g, s, g.dealer === 0) : null;
+      say = !x ? 'I’d pass. No suit gives you enough high trump to count on 3 tricks.'
+        : x.n > 2 ? `It’s close, but I’d pass. You’d have ${x.words}, and 3 tricks still looks unlikely.` : `I’d pass. You’d have ${x.words}, and that rarely wins 3 tricks.`;
+    } else if (a.t === 'order' || a.t === 'call') {
+      const k = a.t === 'order' ? s : a.s, x = strength(g, k, a.t === 'order' && g.dealer === 0), must = g.phase === 'bid2' && g.stick && g.dealer === 0;
+      const what = a.t === 'call' ? `name ${SUIT[k]}` : g.dealer ? 'order it up' : 'pick it up';
+      say = a.alone ? `I’d ${what} and go alone! With ${x.words}, you could win all 5 tricks by yourself for 4 points.`
+        : must ? `You have to choose, and ${SUIT[k]} is your best suit. You’d have ${x.words}.`
+        : x.n + x.aces > 2 ? `I’d ${what}. You’d have ${x.words}, a good start toward 3 tricks.` : `It’s close, but I’d ${what}. You’d have ${x.words}, and Goose can help.`;
+    } else if (a.t === 'discard') {
+      const o = g.hands[0].filter(c => c !== a.c), q = E.suitOf(a.c, t), only = !o.some(c => E.suitOf(c, t) === q);
+      say = `I’d drop the ${card(a.c)}. ` + (q === t ? 'All your cards are trump, and that one is the lowest.' : only ? `It’s your only ${ONE[q]}, so you can trump ${SUIT[q]} later.` : 'It’s the card least likely to win a trick.');
+    } else if (a.t === 'play') {
+      const c = a.c, h = g.hands[0], L = E.legal(h, g.trick, t), T_ = isTrump(c, t), me = g.maker % 2 === 0; let why;
+      const low = L.every(x => x === c || E.power(x, t, E.suitOf(x, t)) >= E.power(c, t, E.suitOf(c, t)));
+      if (L.length === 1) why = h.length === 1 ? 'It’s your last card.' : 'It’s the only card you’re allowed to play.';
+      else if (!g.trick.length) {
+        const gone = new Set([...g.played, ...h]), above = [right(t), left(t), ...[5, 4, 3, 1, 0].map(r => t * 6 + r)];
+        const boss = T_ && above.slice(0, above.indexOf(c)).every(x => gone.has(x));
+        why = boss ? `No other player can beat it${me ? ', and it pulls out their trump' : ''}.` : T_ ? (me ? 'Leading trump makes the others use theirs up.' : 'It makes the others use up a trump.')
+          : c % 6 === 5 ? 'An ace wins unless somebody trumps it.' : 'It risks little, and you keep your better cards for later.';
+      } else {
+        const led = E.suitOf(g.trick[0].c, t), b = E.best(g.trick, t), w = x => E.power(x, t, led) > E.power(b.c, t, led), last = g.trick.length === (g.out < 0 ? 3 : 2), goose = b.p === 2;
+        why = w(c) ? last ? (goose ? 'Goose has this one, but taking it lets you lead next.' : `It beats the ${card(b.c)}, and you play last, so you win the trick.`) : `It beats the ${card(b.c)}, the best card so far.`
+          : goose ? `Goose is already winning, so ${low ? 'save your better cards' : 'you don’t need to'}.` : L.some(w) ? 'You could win this one, but your better card is worth more later.' : low ? 'You can’t win this one, so give up your lowest.' : 'You can’t win this one, so throw a card you won’t miss.';
+      }
+      say = `I’d play the ${card(c)}. ${why}`;
+    }
+    return { a, say };
+  }
+  const points = g => { // one line on why the hand scored what it did
+    const r = g.result; if (!r) return '';
+    return r.euchred ? 'Naming trump and winning fewer than 3 tricks is called getting euchred. It gives the other side 2 points.'
+      : r.made === 5 ? (g.alone ? 'All 5 tricks while playing alone scores 4 points.' : 'Winning all 5 tricks scores 2 points.') : 'Naming trump and winning 3 or 4 tricks scores 1 point.';
+  };
+  return { tip, hint, points };
+})();
+</script>
+<script>
 /* Draws the whole game as one SVG string. draw(state, ui, W, H) has no side effects. */
 const D = (() => {
-  const C = { red: '#8a2a22', red2: '#7c241d', deep: '#3b110f', cream: '#fff8ea', ink: '#2a1512', gold: '#f0b429', blue: '#2b6a94', blue2: '#1d4c6d', cardRed: '#b8231c', card: '#fffdf6' };
+  const C = { red: '#8a2a22', red2: '#7c241d', deep: '#3b110f', cream: '#fff8ea', ink: '#2a1512', gold: '#f0b429', blue: '#2b6a94', blue2: '#1d4c6d', cardRed: '#b8231c', card: '#fffdf6' }, HINT = '#8fcbed';
   const SUIT = ['spades', 'hearts', 'clubs', 'diamonds'], ONE = ['spade', 'heart', 'club', 'diamond'], RANK = ['9', '10', 'J', 'Q', 'K', 'A'];
   const LONG = ['9', '10', 'jack', 'queen', 'king', 'ace'], WHO = ['You', 'Pig', 'Goose', 'Cow'];
   const PATH = [
@@ -274,17 +379,19 @@ const D = (() => {
   const isTrump = (c, t) => t >= 0 && E.suitOf(c, t) === t;
   function card(c, x, y, w, o = {}) {
     const body = (c < 0 ? back : face(c, isTrump(c, o.t ?? -1))) + (o.dim ? rect(0, 0, 70, 100, C.deep, 7, 'opacity=".5"') : '');
-    const lab = c < 0 ? 'Card face down' : name(c) + (isTrump(c, o.t ?? -1) ? ', trump' : '');
-    const inner = tap(o.a || '', lab, `<g${o.id ? ` id="${o.id}"` : ''} class="card">${rect(2, 4, 70, 100, '#000', 7, 'opacity=".22"')}${body}</g>`, !!o.a);
-    return `<g transform="translate(${x} ${y}) scale(${w / 70})${o.rot ? ` rotate(${o.rot} 35 50)` : ''}">${inner}</g>`;
+    const lab = c < 0 ? 'Card face down' : name(c) + (isTrump(c, o.t ?? -1) ? o.may ? ', would be trump' : ', trump' : '') + (o.ring ? ', suggested' : '');
+    const inner = tap(o.a || '', lab, `<g class="card">${rect(2, 4, 70, 100, '#000', 7, 'opacity=".22"')}${o.ring ? rect(-5, -5, 80, 110, HINT, 11) : ''}${body}</g>`, !!o.a);
+    return `<g${o.id ? ` id="${o.id}"` : ''}><g transform="translate(${x} ${y}) scale(${w / 70})${o.rot ? ` rotate(${o.rot} 35 50)` : ''}">${inner}</g></g>`;
   }
   // ---- the players, each in a circle of radius 30 round 0,0 ----
   const HEAD = [
     `<circle r="30" fill="#cfe3ea"/><path d="M-12 -2Q-12 20 0 20 12 20 12 -2Z" fill="#c98f62"/><circle cx="-5" cy="5" r="2" fill="${C.ink}"/><circle cx="5" cy="5" r="2" fill="${C.ink}"/><path d="M-5 11Q0 15 5 11" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round"/><ellipse cy="-2" rx="25" ry="6" fill="#e2b95b"/><path d="M-13 -4Q-13 -22 0 -21 13 -22 13 -4 0 0 -13 -4Z" fill="#f0cd78"/><path d="M-13 -8Q0 -3 13 -8V-4Q0 1 -13 -4Z" fill="${C.blue}"/>`,
     `<circle r="30" fill="#f6d9a0"/><path d="M-20 -20Q-18 -4 -8 -10L-6 -16Q-14 -22 -20 -20ZM20 -20Q18 -4 8 -10L6 -16Q14 -22 20 -20Z" fill="#d9727f"/><ellipse cy="3" rx="20" ry="19" fill="#f2a0a8"/><ellipse cy="9" rx="10" ry="7.5" fill="#d9727f"/><ellipse cx="-3.6" cy="9" rx="1.8" ry="3" fill="#7d2f3b"/><ellipse cx="3.6" cy="9" rx="1.8" ry="3" fill="#7d2f3b"/><circle cx="-8.5" cy="-3" r="2.4" fill="${C.ink}"/><circle cx="8.5" cy="-3" r="2.4" fill="${C.ink}"/>`,
     `<circle r="30" fill="#b9dbe6"/><path d="M-11 27Q-10 8 -9 -8 -8 -22 4 -22 15 -21 14 -9 13 -2 7 0 6 14 11 27 0 31 -11 27Z" fill="#fff"/><path d="M13 -14Q26 -12 26 -7 20 -3 11 -5Z" fill="#ee8a1d"/><path d="M12 -8L25 -7.500" stroke="#b45f0c" stroke-width="1.4"/><circle cx="6" cy="-13" r="2.4" fill="${C.ink}"/><path d="M-11 9Q0 14 8 9L9 16Q0 21 -11.500 16Z" fill="${C.blue}"/><path d="M-9 14L-16 25 -9 26 -4 17Z" fill="${C.blue2}"/>`,
-    `<circle r="30" fill="#e6d3a3"/><path d="M-14 -15Q-20 -20 -18 -26 -10 -22 -8 -17ZM14 -15Q20 -20 18 -26 10 -22 8 -17Z" fill="#fff3d6"/><path d="M-13 -11Q-26 -14 -26 -6 -20 0 -12 -4ZM13 -11Q26 -14 26 -6 20 0 12 -4Z" fill="#4a2f27"/><path d="M-14 -13Q0 -21 14 -13 16 4 10 18H-10Q-16 4 -14 -13Z" fill="#fff"/><path d="M-14 -13Q-6 -18 -2 -17 -1 -4 -8 3 -15 2 -14 -13Z" fill="#4a2f27"/><ellipse cy="15" rx="13" ry="9" fill="#f0a9a4"/><circle cx="-5" cy="14" r="2" fill="#7d2f3b"/><circle cx="5" cy="14" r="2" fill="#7d2f3b"/><circle cx="-7.5" cy="-4" r="2.500" fill="${C.cream}"/><circle cx="-7.500" cy="-4" r="1.6" fill="${C.ink}"/><circle cx="7.500" cy="-4" r="2.4" fill="${C.ink}"/>`];
-  const head = (p, x, y, r, ring) => `<g transform="translate(${x} ${y}) scale(${r / 30})">${ring ? `<circle r="35" fill="${ring}"/>` : ''}${HEAD[p]}</g>`;
+    `<circle r="30" fill="#e6d3a3"/><path d="M-14 -15Q-20 -20 -18 -26 -10 -22 -8 -17ZM14 -15Q20 -20 18 -26 10 -22 8 -17Z" fill="#fff3d6"/><path d="M-13 -11Q-26 -14 -26 -6 -20 0 -12 -4ZM13 -11Q26 -14 26 -6 20 0 12 -4Z" fill="#4a2f27"/><path d="M-14 -13Q0 -21 14 -13 16 4 10 18H-10Q-16 4 -14 -13Z" fill="#fff"/><path d="M-14 -13Q-6 -18 -2 -17 -1 -4 -8 3 -15 2 -14 -13Z" fill="#4a2f27"/><ellipse cy="15" rx="13" ry="9" fill="#f0a9a4"/><circle cx="-5" cy="14" r="2" fill="#7d2f3b"/><circle cx="5" cy="14" r="2" fill="#7d2f3b"/><circle cx="-7.5" cy="-4" r="2.500" fill="${C.cream}"/><circle cx="-7.500" cy="-4" r="1.6" fill="${C.ink}"/><circle cx="7.500" cy="-4" r="2.4" fill="${C.ink}"/>`,
+    // the owl, who explains things in beginner mode
+    `<circle r="30" fill="#dcd3ea"/><path d="M-19 -23L-8 -17H8L19 -23Q22 -8 19 6 15 25 0 26 -15 25 -19 6 -22 -8 -19 -23Z" fill="#8a6242"/><path d="M-11 9Q0 3 11 9 10 23 0 24 -10 23 -11 9Z" fill="#ecd9b4"/><circle cx="-8" cy="-5" r="9" fill="#fff8ea"/><circle cx="8" cy="-5" r="9" fill="#fff8ea"/><circle cx="-7" cy="-5" r="4" fill="${C.ink}"/><circle cx="7" cy="-5" r="4" fill="${C.ink}"/><path d="M-3.500 0H3.500L0 7Z" fill="#ee8a1d"/><path d="M-4 13L0 16 4 13M-4 18L0 21 4 18" fill="none" stroke="#b98d57" stroke-width="1.6"/>`];
+  const head = (p, x, y, r, ring, lit) => `<g transform="translate(${x} ${y}) scale(${r / 30})">${ring ? `<circle r="35" fill="${ring}"${lit ? ' class="lit"' : ''}/>` : ''}${HEAD[p]}</g>`;
   const team = p => p % 2 ? C.gold : '#6fb4dc';
 
   function boards(W, H) { // painted barn boards
@@ -296,10 +403,15 @@ const D = (() => {
     const f = o.main ? C.gold : o.quiet ? C.deep : C.cream, ink = o.quiet ? C.cream : C.ink;
     const mid = y + h / 2 + 6, body = o.suit === undefined ? text(x + w / 2, mid, label, o.z || 18, { a: 'middle', w: 700, f: ink })
       : suit(o.suit, x + w / 2 - 12, y + 5, 24) + text(x + w / 2, y + h - 6, label, 13, { a: 'middle', w: 700, f: ink });
-    return tap(a, o.say || label, rect(x, y + 3, w, h, '#000', 9, 'opacity=".25"') + rect(x, y, w, h, f, 9, o.quiet ? `stroke="${C.cream}" stroke-width="1.5"` : '') + body);
+    return tap(a, o.say || label, rect(x, y + 3, w, h, '#000', 9, 'opacity=".25"') + rect(x, y, w, h, f, 9, o.ring ? `stroke="${HINT}" stroke-width="5"` : o.quiet ? `stroke="${C.cream}" stroke-width="1.5"` : '') + body);
   }
+  const puck = (x, y) => `<g id="puck">${rect(x - 29, y - 9, 58, 18, C.cream, 5, `stroke="${C.cardRed}" stroke-width="2"`)}${text(x, y + 4.8, 'DEALER', 13, { a: 'middle', w: 700, f: C.cardRed })}</g>`;
   const bubble = (x, y, s, a) => { const w = s.length * 8.4 + 22, l = a === 'start' ? x : a === 'end' ? x - w : x - w / 2; return rect(l, y, w, 28, C.cream, 14) + text(l + w / 2, y + 19.5, s, 16, { a: 'middle', w: 700, f: C.ink }); };
   function wrap(s, n) { const out = ['']; for (const w of s.split(' ')) (out.at(-1) + ' ' + w).trim().length > n ? out.push(w) : out[out.length - 1] = (out.at(-1) + ' ' + w).trim(); return out; }
+
+  // How wide each letter of the reading font is, so longer texts break where they should.
+  const WIDE = "34;E@KL266==293:E;BACAC?CC44<D<?UIFHKFDJN9?ICTMLEMGCGLIXHGE6<6?B>@C?D@8DD65B6SEBDC=>;DBNBB?646F", long = (s, z) => [...s].reduce((n, c) => n + ((WIDE.charCodeAt(c.charCodeAt(0) - 32) || 55) - 40) / 50, 0) * z;
+  function flow(s, z, w) { const out = ['']; for (const x of s.split(' ')) { const t = (out.at(-1) + ' ' + x).trim(); if (long(t, z) > w) out.push(x); else out[out.length - 1] = t; } return out; }
 
   function prompt(g) {
     const p = g.turn, s = g.phase === 'bid1' ? g.up / 6 | 0 : 0, me = p === 0;
@@ -326,6 +438,9 @@ const D = (() => {
     const n = g.score, l3 = g.phase === 'over' ? '' : n[0] === 9 && n[1] === 9 ? 'Both sides need one more point.' : n[0] === 9 ? "You're in the barn: one point to go." : n[1] === 9 ? "They're in the barn: one point to go." : '';
     return { title, lines: [l1, l2, `${r.pts} point${r.pts > 1 ? 's' : ''} for ${t}.`, l3].filter(Boolean) };
   }
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const record = r => r && r.w + r.l ? `Games: ${count(r.w, 'win', 'wins')}, ${count(r.l, 'loss', 'losses')}` : '';
+  const streak = r => r && r.s > 1 ? `That's ${r.s} wins in a row!` : '';
   const HELP = [
     ['Your side', 'You and Goose play Pig and Cow. First side to 10 points wins.'],
     ['Making trump', 'Say yes to the card turned up and its suit is trump, and the dealer takes the card. If all four pass, each may name another suit. If all pass again, new cards are dealt.'],
@@ -333,7 +448,7 @@ const D = (() => {
     ['Playing', 'Follow the suit that was led if you can. The highest trump takes the trick, or else the highest card of that suit.'],
     ['Points', 'Call trump and take 3 or 4 tricks for 1 point, or all 5 for 2. Going alone, all 5 are worth 4. Take fewer than 3 and the other side gets 2.']];
 
-  function sheet(W, H, h, body) { const w = Math.min(358, W - 24), x = (W - w) / 2, y = Math.max(8, (H - h) / 2); return rect(0, 0, W, H, '#1d0706', 0, 'opacity=".62"') + rect(x, y, w, h, C.cream, 14) + body(x, y, w); }
+  function sheet(W, H, h, body) { const w = Math.min(358, W - 24), x = (W - w) / 2, y = Math.max(8, (H - h) / 2); return rect(0, 0, W, H, '#1d0706', 0, 'id="shade" opacity=".62"') + `<g id="sheet">${rect(x, y, w, h, C.cream, 14)}${body(x, y, w)}</g>`; }
   function overlay(g, ui, W, H, wide) {
     if (ui.view === 'help') {
       if (wide) return sheet2(W, H);
@@ -343,19 +458,23 @@ const D = (() => {
         return s + button('{"u":"back"}', x + 18, y + 490, w - 36, 46, 'Got it', { main: 1 });
       });
     }
-    if (ui.view === 'menu') return sheet(W, H, 306, (x, y, w) => text(x + 18, y + 40, 'Menu', 25, { big: 1, f: C.ink })
+    if (ui.view === 'menu') return sheet(W, H, 390, (x, y, w) => text(x + 18, y + 40, 'Menu', 25, { big: 1, f: C.ink })
+      + text(x + w - 18, y + 38, record(ui.rec) || 'No finished games yet', 16, { a: 'end', f: C.ink })
       + button('{"u":"back"}', x + 18, y + 58, w - 36, 48, 'Keep playing', { main: 1 })
       + button('{"u":"help"}', x + 18, y + 116, w - 36, 48, 'How to play', { quiet: 1 })
-      + button('{"u":"stick"}', x + 18, y + 174, w - 36, 48, `Dealer must name trump: ${ui.stick ? 'on' : 'off'}`, { quiet: 1, z: 17 })
-      + button('{"u":"over"}', x + 18, y + 232, w - 36, 48, ui.sure ? 'Tap again to start over' : 'Start over', { quiet: 1 }));
+      + button('{"u":"learn"}', x + 18, y + 174, w - 36, 48, `Beginner mode: ${ui.learn ? 'on' : 'off'}`, { quiet: 1 })
+      + button('{"u":"stick"}', x + 18, y + 232, w - 36, 48, `Dealer must name trump: ${ui.stick ? 'on' : 'off'}`, { quiet: 1, z: 17 })
+      + button('{"u":"over"}', x + 18, y + 290, w - 36, 48, ui.sure ? 'Tap again to start over' : 'Start over', { quiet: 1 })
+      + text(x + w / 2, y + 366, 'Starting over doesn’t count as a loss.', 15, { a: 'middle', f: C.ink }));
     if (g.phase === 'handEnd' || g.phase === 'over') {
-      const v = verdict(g), lines = v.lines.flatMap(l => wrap(l, 44)), h = 196 + lines.length * 22;
+      const v = verdict(g), more = [ui.learn && T.points(g), g.phase === 'over' && record(ui.rec), g.phase === 'over' && streak(ui.rec)].filter(Boolean);
+      const lines = [...v.lines, ...more].flatMap(l => flow(l, 17, Math.min(358, W - 24) - 40)), h = 196 + lines.length * 22;
       return sheet(W, H, h, (x, y, w) => {
         const m = x + w / 2; let s = text(m, y + 44, v.title, 27, { big: 1, f: C.ink, a: 'middle' });
         lines.forEach((l, i) => s += text(m, y + 74 + i * 22, l, 17, { f: C.ink, a: 'middle' }));
         const q = y + 74 + lines.length * 22 + 22;
-        s += head(0, x + 44, q, 17, team(0)) + head(2, x + 78, q, 17, team(2)) + text(m - 22, q + 13, g.score[0], 36, { big: 1, f: C.blue2, a: 'end' }) + text(m, q + 9, 'to', 18, { f: C.ink, a: 'middle' })
-          + text(m + 22, q + 13, g.score[1], 36, { big: 1, f: '#9a6200' }) + head(1, x + w - 78, q, 17, team(1)) + head(3, x + w - 44, q, 17, team(3));
+        s += head(0, x + 44, q, 17, team(0)) + head(2, x + 78, q, 17, team(2)) + `<g id="pts0">${text(m - 22, q + 13, g.score[0], 36, { big: 1, f: C.blue2, a: 'end' })}</g>` + text(m, q + 9, 'to', 18, { f: C.ink, a: 'middle' })
+          + `<g id="pts1">${text(m + 22, q + 13, g.score[1], 36, { big: 1, f: '#9a6200' })}</g>` + head(1, x + w - 78, q, 17, team(1)) + head(3, x + w - 44, q, 17, team(3));
         return s + button(g.phase === 'over' ? '{"u":"new"}' : '{"t":"next"}', x + 18, y + h - 62, w - 36, 48, g.phase === 'over' ? 'New game' : 'Next hand', { main: 1 });
       });
     }
@@ -368,8 +487,8 @@ const D = (() => {
     return s + button('{"u":"back"}', x + w / 2 + 6, y + h - 60, w / 2 - 24, 46, 'Got it', { main: 1 });
   }
 
-  function cover(W, H, wide) { // the first screen: the barn with its painted quilt block
-    const gy = wide ? H - 74 : H - 212, k = Math.min(wide ? .92 : 1.12, (gy - (wide ? 20 : 120)) / 300, W / 370), bx = wide ? W * .31 : W / 2;
+  function cover(W, H, wide, ui) { // the first screen: the barn with its painted quilt block
+    const won = record(ui.rec), gy = wide ? H - 74 : H - 270, k = Math.min(wide ? .92 : 1.12, (gy - (wide ? 20 : won ? 134 : 110)) / 300, W / 370), bx = wide ? W * .31 : W / 2;
     let s = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f7c873"/><stop offset="1" stop-color="#fbe9c4"/></linearGradient></defs>` + rect(0, 0, W, H, 'url(#sky)');
     s += `<path d="M0 ${gy - 34}Q${W * .22} ${gy - 80} ${W * .5} ${gy - 40}T${W} ${gy - 58}V${H}H0Z" fill="#e0a94e"/><path d="M0 ${gy - 8}Q${W * .3} ${gy - 34} ${W * .62} ${gy - 12}T${W} ${gy - 20}V${H}H0Z" fill="#c9862f"/>`;
     s += `<g transform="translate(${bx} ${gy}) scale(${k})"><path d="M-138 0H150L166 12H-126Z" fill="#8f5a1c" opacity=".5"/>`
@@ -382,124 +501,274 @@ const D = (() => {
       + `<path d="M-54 -94L-4 -2M-4 -94L-54 -2M4 -94L54 -2M54 -94L4 -2" stroke="${C.cream}" stroke-width="5"/></g>`;
     const ay = wide ? H - 48 : gy + 30, r = wide ? 27 : 33, ax = wide ? W * .31 : W / 2;
     s += [[1, -92], [2, 0], [3, 92]].map(([p, d]) => `<ellipse cx="${ax + d + 6}" cy="${ay + r + 4}" rx="${r}" ry="6" fill="#7a4a12" opacity=".4"/>` + head(p, ax + d, ay, r, C.cream)).join('');
-    const tx = wide ? W * .76 : W / 2, bw = Math.min(300, wide ? W * .4 : W - 48), b = wide ? H * .5 : H - 128;
-    s += text(tx, wide ? H * .3 : Math.max(74, gy - 300 * k - 22), 'Euchre', wide ? 58 : 64, { big: 1, f: C.deep, a: 'middle' });
-    if (wide) s += text(tx, H * .3 + 34, 'You and Goose against Pig and Cow', 17, { f: C.deep, a: 'middle', w: 700 });
-    return s + button('{"u":"deal"}', tx - bw / 2, b, bw, 54, 'Deal the cards', { main: 1, z: 20 }) + button('{"u":"help"}', tx - bw / 2, b + 64, bw, 48, 'How to play', { quiet: 1 });
+    const tx = wide ? W * .76 : W / 2, bw = Math.min(300, wide ? W * .4 : W - 48), b = wide ? H * .46 : H - 186;
+    const ty = wide ? H * .28 : Math.max(66, gy - 300 * k - (won ? 46 : 22));
+    s += text(tx, ty, 'Euchre', wide ? 58 : 64, { big: 1, f: C.deep, a: 'middle' });
+    if (wide || won) s += text(tx, ty + (wide ? 34 : 30), won || 'You and Goose against Pig and Cow', 18, { f: C.deep, a: 'middle', w: 700 });
+    return s + button('{"u":"deal"}', tx - bw / 2, b, bw, 54, 'Deal the cards', { main: 1, z: 20 }) + button('{"u":"learn"}', tx - bw / 2, b + 64, bw, 48, 'Play in beginner mode') + button('{"u":"help"}', tx - bw / 2, b + 122, bw, 48, 'How to play', { quiet: 1 });
   }
 
-  function size(W, H) { // choose drawing units so the smallest text and buttons stay big enough
+  function size(W, H, learn) { // choose drawing units so the smallest text and buttons stay big enough
     if (W / H > 1.25) return { wide: true, W: Math.max(640, 420 * W / H), H: Math.max(420, 640 * H / W) };
-    const h = Math.min(900, Math.max(600, 390 * H / W)); return { wide: false, W: Math.max(390, h * W / H), H: Math.max(h, 390 * H / W) };
+    const h = Math.min(900, Math.max(learn ? 700 : 600, 390 * H / W)); return { wide: false, W: Math.max(390, h * W / H), H: Math.max(h, 390 * H / W) };
   }
+  // Beginner mode stops at the start of play and after each trick until you tap Next.
+  const intro = (g, ui) => !!ui.learn && g.phase === 'play' && !g.played.length && ui.met !== g.up + '-' + g.hand;
+  const waits = (g, ui) => !!ui.learn && (g.phase === 'trickEnd' || intro(g, ui));
+  // Where everything sits. The drawing and the movement both read this, so they agree.
+  function lay(g, ui, pw, ph) {
+    const { W, H, wide } = size(pw, ph, ui.learn), learn = !!ui.learn, hh = wide ? 54 : 62, side = wide ? (learn ? 300 : 252) : 0, cx = (W - side) / 2, handY = H - (wide ? 108 : 114);
+    const tall = learn && !wide ? 110 : 0, py = wide ? (learn ? 72 : 92) : handY - 150 - tall, top = hh + 6, bottom = wide ? handY - 6 : py - 4, cy = top + 54 + (bottom - top - 54) / 2;
+    const reach = Math.min(cx - 38, 190), bx = wide ? W - side + 10 : (W - 362) / 2, bw = wide ? side - 22 : 362;
+    const by = wide ? (learn ? 252 : py + 52) : py + tall + 36;
+    const me = wide ? [bx + 24, H - 31] : [38, py - 32], spots = [me, [cx - reach, cy - 6], [cx - 52, top + 28], [cx + reach, cy - 6]];
+    const w = Math.min(74, (bottom - top - 54) / 2.98), h = w / .7, at = [[0, w * .72, 2], [-w * 1.05, 0, -5], [0, -w * .72, -2], [w * 1.05, 0, 4]];
+    const cards = arrange(g.hands[0], g.trump), n = cards.length, room = Math.min(362, W - side - 28), step = n > 1 ? Math.min(73, (room - 70) / (n - 1)) : 0, x0 = cx - (step * (n - 1) + 70) / 2;
+    const mine = g.turn === 0 && !ui.view && !waits(g, ui), ok = mine ? E.actions(g).filter(a => a.t === 'play' || a.t === 'discard') : [];
+    const pick = ui.hint && mine ? ui.hint.a : null, hand = {};
+    cards.forEach((c, i) => { const a = ok.find(b => b.c === c); hand[c] = { x: x0 + i * step, y: handY + (a && (ok.length < n || pick && pick.c === c) ? -8 : 0), w: 70, a }; });
+    const small = learn, z = small ? 28 : 42, gap = small ? 5 : 6, tx = small ? bx + (wide ? 0 : 6) : bx + bw / 2 - (5 * z + 4 * gap) / 2;
+    return {
+      W, H, wide, learn, hh, side, cx, cy, handY, py, tall, top, bottom, bx, bw, by, spots, cards, hand, ok, pick, z,
+      up: { x: cx - 32, y: cy - 46, w: 64 }, badge: [wide ? W - 172 : W - 164, 7],
+      puck: [spots[g.dealer][0], spots[g.dealer][1] + 22],
+      trick: p => ({ x: cx + at[p][0] - w / 2, y: cy + at[p][1] - h / 2, w, rot: at[p][2] }),
+      stack: (p, i, n) => p === 0 ? { x: me[0] - 12, y: me[1] - 17, w: 24 } : p === 2 ? { x: spots[2][0] + 122 + i * 9, y: spots[2][1] - 18, w: 24 } : { x: spots[p][0] - (n - 1) * 4.5 - 12 + i * 9, y: spots[p][1] - 74, w: 24 },
+      tile: i => [tx + i * (z + gap), by + 4]
+    };
+  }
+  const banner = (L, g) => { // says which suit became trump, then shrinks into the corner
+    const s = `${cap(SUIT[g.trump])} is trump`, w = 250;
+    return rect(L.cx - w / 2, L.cy - 42, w, 84, C.cream, 14, `stroke="${C.gold}" stroke-width="4"`) + suit(g.trump, L.cx - w / 2 + 18, L.cy - 25, 50) + text(L.cx + 32, L.cy - 2, s, 21, { a: 'middle', w: 700, f: C.ink }) + text(L.cx + 32, L.cy + 21, `${WHO[g.maker]} called it${g.alone ? ', alone' : ''}`, 16, { a: 'middle', f: C.ink });
+  };
   function draw(g, ui, pw, ph) {
-    const { W, H, wide } = size(pw, ph), box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`;
-    if (!g) return { box, svg: cover(W, H, wide) + (ui.view === 'help' ? overlay({}, ui, W, H, wide) : '') };
-    const hh = wide ? 54 : 62, side = wide ? 252 : 0, cx = (W - side) / 2, handY = H - (wide ? 108 : 114);
-    const py = wide ? 92 : handY - 150, top = hh + 6, bottom = wide ? handY - 6 : py - 4, cy = top + 54 + (bottom - top - 54) / 2;
-    const reach = Math.min(cx - 38, 190), T = g.trump;
+    if (!g) { const { W, H, wide } = size(pw, ph), box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`; return { box, svg: cover(W, H, wide, ui) + (ui.view === 'help' ? overlay({}, ui, W, H, wide) : '') }; }
+    const L = lay(g, ui, pw, ph), { W, H, wide, learn, hh, side, cx, cy, handY, py, top, bottom, spots, bx, bw, by, z, pick } = L, box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`, T_ = g.trump;
     let s = boards(W, H);
     const qz = Math.min(236, bottom - top + 10);
     s += `<g opacity=".34">${star(cx - qz / 2, cy - qz / 2, qz, '#c05a45', '#5f1914', '#a34034')}</g>`;
     // score board
     s += rect(0, 0, W, hh, C.deep) + rect(0, hh, W, 4, C.cream);
     [['You & Goose', 14, 0], ['Pig & Cow', wide ? 170 : 124, 1]].forEach(([l, x, t]) => s += `<g role="img" aria-label="${l.replace('&', 'and')}: ${g.score[t]} points">${text(x, 21, l.replace('&', '&amp;'), 15, { w: 700, f: t ? C.gold : '#8fcbed' })}${text(x, wide ? 47 : 51, g.score[t], 27, { big: 1 })}${text(x + (g.score[t] > 9 ? 42 : 24), wide ? 46 : 50, 'of 10', 14)}</g>`);
-    if (T >= 0) { const x = wide ? W - 172 : W - 164; s += `<g role="img" aria-label="${cap(SUIT[T])} is trump, called by ${WHO[g.maker]}">${rect(x, 7, 106, hh - 14, C.cream, 8)}${suit(T, x + 9, hh / 2 - 15, 30)}${text(x + 45, hh / 2 - 3, 'Trump', 14, { f: C.ink, w: 700 })}${text(x + 45, hh / 2 + 14, 'by ' + WHO[g.maker], 14, { f: C.ink })}</g>`; }
+    if (T_ >= 0) { const x = L.badge[0]; s += `<g id="badge" role="img" aria-label="${cap(SUIT[T_])} is trump, called by ${WHO[g.maker]}">${rect(x, 7, 106, hh - 14, C.cream, 8)}${suit(T_, x + 9, hh / 2 - 15, 30)}${text(x + 45, hh / 2 - 3, 'Trump', 14, { f: C.ink, w: 700 })}${text(x + 45, hh / 2 + 14, 'by ' + WHO[g.maker], 14, { f: C.ink })}</g>`; }
     s += tap('{"u":"menu"}', 'Menu', rect(W - 56, 4, 50, hh - 8, C.deep) + [0, 8, 16].map(d => rect(W - 43, hh / 2 - 9.5 + d, 24, 3, C.cream, 1.5)).join(''));
-    // the three other players
-    const spots = [null, [cx - reach, cy - 6], [cx - 52, top + 28], [cx + reach, cy - 6]];
-    [1, 2, 3].forEach(p => {
-      const [x, y] = spots[p], n = g.hands[p].length, up = p === 2, lit = g.turn === p && ['bid1', 'bid2', 'discard', 'play'].includes(g.phase), away = g.out === p;
-      let q = head(p, x, y, 24, lit ? C.cream : team(p));
-      const note = away ? 'sits out' : g.dealer === p ? 'dealer' : up ? 'your partner' : '';
+    if (wide) s += rect(W - side, hh + 4, side, H, '#4d1512');
+    // the four players, you in the near corner; the dealer wears the DEALER tag all hand long
+    [0, 1, 2, 3].forEach(p => {
+      const [x, y] = spots[p], n = g.hands[p].length, up = p === 2, lit = g.turn === p && !waits(g, ui) && ['bid1', 'bid2', 'discard', 'play'].includes(g.phase), away = g.out === p, r = p ? 24 : 21;
+      let q = head(p, x, y, r, lit ? C.cream : team(p), lit);
+      const note = away ? 'sits out' : up ? 'your partner' : '';
       if (up) q += text(x + 36, y - 1, WHO[p], 17, { w: 700 }) + text(x + 36, y + 17, note, 14, { f: '#ffd9a8' });
-      else q += text(x, y + 45, WHO[p], 17, { w: 700, a: 'middle' }) + text(x, y + 61, note, 14, { a: 'middle', f: '#ffd9a8' });
-      for (let i = 0; i < n; i++) q += up ? card(-1, x + 122 + i * 9, y - 18, 24) : card(-1, x - (n - 1) * 4.5 - 12 + i * 9, y - 74, 24);
-      s += `<g role="img" aria-label="${WHO[p]}${note ? ', ' + note : ''}, ${n} cards"${away ? ' opacity=".5"' : ''}>${q}</g>`;
+      else if (!p) q += text(x + 32, y - 3, 'You', 17, { w: 700 }) + text(x + 32, y + 14, away ? note : g.dealer ? '' : 'you’re the dealer', 14, { f: '#ffd9a8' });
+      else q += text(x, y + 47, WHO[p], 17, { w: 700, a: 'middle' }) + text(x, y + 63, note, 14, { a: 'middle', f: '#ffd9a8' });
+      if (p) for (let i = 0; i < n; i++) { const b = L.stack(p, i, n); q += card(-1, b.x, b.y, 24, { id: `s${p}_${i}` }); }
+      s += `<g role="img" aria-label="${WHO[p]}${g.dealer === p ? ', dealer' : ''}${note ? ', ' + note : ''}, ${n} cards"${away ? ' opacity=".5"' : ''}>${q}</g>`;
     });
+    s += puck(...L.puck);
     // middle of the table
-    if (g.phase === 'bid1' || g.phase === 'discard' && !g.hands[0].includes(g.up)) s += card(g.up, cx - 32, cy - 40, 64);
-    else if (g.phase === 'bid2' || g.phase === 'thrownIn') s += card(-1, cx - 32, cy - 46, 64) + text(cx, cy + 66, cap(SUIT[g.up / 6 | 0]) + ' turned down', 15, { a: 'middle' });
-    const w = Math.min(74, (bottom - top - 54) / 2.98), h = w / .7, at = [[0, w * .72, 2], [-w * 1.05, 0, -5], [0, -w * .72, -2], [w * 1.05, 0, 4]];
-    g.trick.forEach(({ p, c }) => { const [dx, dy, rot] = at[p], win = g.phase === 'trickEnd' && g.won === p; s += (win ? `<g transform="translate(${cx + dx - w / 2} ${cy + dy - h / 2}) rotate(${rot} ${w / 2} ${h / 2})">${rect(-4, -4, w + 8, h + 8, C.gold, 10)}</g>` : '') + card(c, cx + dx - w / 2, cy + dy - h / 2, w, { rot, t: T, id: 't' + p }); });
-    [1, 2, 3].forEach(p => { if (!g.says[p]) return; const [x, y] = spots[p]; s += p === 2 ? bubble(cx, y + 30, g.says[2], 'middle') : p === 1 ? bubble(x - 28, y - 108, g.says[1], 'start') : bubble(x + 28, y - 108, g.says[3], 'end'); });
+    const u = L.up;
+    if (g.phase === 'bid1' || g.phase === 'discard' && !g.hands[0].includes(g.up)) {
+      s += card(g.up, u.x, u.y, 64, { id: 'up' });
+      if (g.phase === 'bid1') s += `<g id="cap">` + text(cx, cy + 64, g.dealer ? `${WHO[g.dealer]} deals and would take it` : 'You deal, so you would take it', 15, { a: 'middle', w: g.dealer ? 500 : 700 }) + '</g>';
+    } else if (g.phase === 'bid2' || g.phase === 'thrownIn') s += card(-1, u.x, u.y, 64, { id: 'down' }) + text(cx, cy + 64, cap(SUIT[g.up / 6 | 0]) + ' turned down', 15, { a: 'middle' });
+    g.trick.forEach(({ p, c }) => { const b = L.trick(p), h = b.w / .7, win = g.phase === 'trickEnd' && g.won === p; s += (win ? `<g id="win"><g transform="translate(${b.x} ${b.y}) rotate(${b.rot} ${b.w / 2} ${h / 2})">${rect(-5, -5, b.w + 10, h + 10, C.gold, 11)}</g></g>` : '') + card(c, b.x, b.y, b.w, { rot: b.rot, t: T_, id: 't' + p }); });
+    if (intro(g, ui)) { // beginner mode: the trump cards in order
+      const l = spots[1][0] + 36, w = Math.min(44, (spots[3][0] - 36 - l) / 6), st = (spots[3][0] - 36 - l - w) / 6;
+      s += `<g id="strip">${text(cx, cy - w / 1.4 - 10, 'Trump, highest to lowest', 16, { a: 'middle', w: 700 })}${[T_ * 6 + 2, (T_ + 2) % 4 * 6 + 2, ...[5, 4, 3, 1, 0].map(r => T_ * 6 + r)].map((c, i) => card(c, l + i * st, cy - w / 1.4, w, { t: T_ })).join('')}</g>`;
+    }
+    [1, 2, 3].forEach(p => { if (!g.says[p]) return; const [x, y] = spots[p]; s += `<g id="say${p}">${p === 2 ? bubble(cx, y + 30, g.says[2], 'middle') : p === 1 ? bubble(x - 28, y - 108, g.says[1], 'start') : bubble(x + 28, y - 108, g.says[3], 'end')}</g>`; });
     // words and buttons
-    const bx = wide ? W - 242 : (W - 362) / 2, bw = wide ? 230 : 362, mx = bx + bw / 2, mine = g.turn === 0;
-    if (wide) s += rect(W - 252, hh + 4, 252, H, '#4d1512');
-    const words = wrap(prompt(g), wide ? 25 : 46); words.forEach((l, i) => s += text(mx, py + (wide ? 12 : 22) + i * 22, l, 18, { a: 'middle', w: 700 }));
-    const by = wide ? py + 52 : py + 36;
+    s += '<g id="words">';
+    const mx = bx + bw / 2, mine = g.turn === 0, wait = waits(g, ui), half = (bw - 8) / 2, r2 = by + (wide ? 58 : 57), ring = a => !!pick && pick.t === a.t && pick.s === a.s && !!pick.alone === !!a.alone;
+    const words = wrap(prompt(g), wide ? (learn ? 30 : 25) : 46), py1 = py + L.tall + (wide ? 12 : 22); words.forEach((l, i) => s += text(mx, py1 + i * 22, l, 18, { a: 'middle', w: 700 }));
+    if (learn && g.phase !== 'handEnd' && g.phase !== 'over') { // the owl explains
+      const y = wide ? 118 : py + 2, h = wide ? 124 : 104, lines = flow(ui.hint && mine ? ui.hint.say : T.tip(g, intro(g, ui)), 16, bw - 72), y0 = y + h / 2 - lines.length * 9.5 + 14;
+      s += `<g role="img" aria-label="Owl says: ${lines.join(' ')}">${rect(bx, y, bw, h, C.cream, 12)}${head(4, bx + 29, y + (wide ? 32 : h / 2), 22)}${lines.map((l, i) => text(bx + 60, y0 + i * 19, l, 16, { f: C.ink })).join('')}</g>`;
+    }
+    const ask = (x, y, w) => ui.hint ? '' : button('{"u":"hint"}', x, y, w, 46, w < 120 ? 'Suggest' : 'Suggest a move', { quiet: 1, z: 17 });
     if (g.phase === 'bid1' && mine) {
-      const yes = g.dealer ? 'Order it up' : 'Pick it up', solo = yes + ' and go alone';
-      s += wide ? button('{"t":"order"}', bx, by, bw, 48, yes, { main: 1 }) + button('{"t":"order","alone":true}', bx, by + 58, bw, 48, solo, { z: 16 }) + button('{"t":"pass"}', bx, by + 116, bw, 48, 'Pass')
+      const yes = g.dealer ? 'Order it up' : 'Pick it up', solo = yes + ' and go alone', go = { main: 1, ring: ring({ t: 'order' }) }, no = { ring: ring({ t: 'pass' }) };
+      s += learn ? button('{"t":"pass"}', bx, by, half, 48, 'Pass', no) + button('{"t":"order"}', bx + half + 8, by, half, 48, yes, go) + button('{"t":"order","alone":true}', bx, r2, half, 46, wide ? 'Go alone' : 'Yes, and go alone', { quiet: 1, z: 17, say: solo, ring: ring({ t: 'order', alone: true }) }) + ask(bx + half + 8, r2, half)
+        : wide ? button('{"t":"order"}', bx, by, bw, 48, yes, { main: 1 }) + button('{"t":"order","alone":true}', bx, by + 58, bw, 48, solo, { z: 16 }) + button('{"t":"pass"}', bx, by + 116, bw, 48, 'Pass')
         : button('{"t":"pass"}', bx, by, 177, 48, 'Pass') + button('{"t":"order"}', bx + 185, by, 177, 48, yes, { main: 1 }) + button('{"t":"order","alone":true}', bx, by + 57, bw, 46, solo, { quiet: 1 });
     } else if (g.phase === 'bid2' && mine) {
-      const three = [0, 1, 2, 3].filter(x => x !== (g.up / 6 | 0)), may = !(g.stick && g.dealer === 0), w = wide ? 71 : may ? 84.5 : 115.3, al = ui.alone ? ',"alone":true' : '';
-      three.forEach((x, i) => s += button(`{"t":"call","s":${x}${al}}`, bx + i * (w + 8), by, w, 50, cap(SUIT[x]), { suit: x, say: cap(SUIT[x]) + (ui.alone ? ', alone' : '') }));
-      if (may) s += wide ? button('{"t":"pass"}', bx, by + 116, bw, 48, 'Pass') : button('{"t":"pass"}', bx + 3 * (w + 8), by, w, 50, 'Pass');
-      s += button('{"u":"alone"}', bx, by + 58, bw, 46, ui.alone ? 'Going alone: yes' : 'Going alone: no', { quiet: !ui.alone, main: ui.alone });
-    } else if (T >= 0 && g.phase !== 'discard') { // who took each trick
-      const z = 42, gap = 6, x0 = mx - (5 * z + 4 * gap) / 2;
-      for (let i = 0; i < 5; i++) { const w = g.taken[i], x = x0 + i * (z + gap); s += w === undefined ? rect(x, by + 4, z, z, C.deep, 6, 'opacity=".45"') : `<g role="img" aria-label="Trick ${i + 1}: ${WHO[w]}">${rect(x, by + 4, z, z, w % 2 ? C.gold : '#6fb4dc', 6)}${head(w, x + z / 2, by + 4 + z / 2, 17)}</g>`; }
-      s += text(mx, by + 70, `Tricks: you ${g.tricks[0]}, them ${g.tricks[1]}`, 16, { a: 'middle' });
+      const three = [0, 1, 2, 3].filter(x => x !== (g.up / 6 | 0)), may = !(g.stick && g.dealer === 0), four = may && !(wide && !learn), w = wide && four ? 66 : (bw - (four ? 24 : 16)) / (four ? 4 : 3), al = ui.alone ? ',"alone":true' : '';
+      three.forEach((x, i) => s += button(`{"t":"call","s":${x}${al}}`, bx + i * (w + 8), by, w, 50, cap(SUIT[x]), { suit: x, say: cap(SUIT[x]) + (ui.alone ? ', alone' : ''), ring: !!pick && pick.t === 'call' && pick.s === x }));
+      if (may) s += four ? button('{"t":"pass"}', bx + 3 * (w + 8), by, bw - 3 * (w + 8), 50, 'Pass', { ring: ring({ t: 'pass' }) }) : button('{"t":"pass"}', bx, by + 116, bw, 48, 'Pass');
+      s += button('{"u":"alone"}', bx, by + 58, learn ? half : bw, 46, (wide && learn ? 'Alone: ' : 'Going alone: ') + (ui.alone ? 'yes' : 'no'), { quiet: !ui.alone, main: ui.alone, z: learn ? 17 : 18, ring: !!pick?.alone && !ui.alone });
+      if (learn) s += ask(bx + half + 8, by + 58, half);
+    } else if (g.phase === 'discard' && mine) { if (learn) s += ask(bx, by, bw); }
+    else if (T_ >= 0 && g.phase !== 'discard') { // who took each trick
+      for (let i = 0; i < 5; i++) { const w = g.taken[i], [x, y] = L.tile(i); s += rect(x, y, z, z, C.deep, 6, 'opacity=".45"') + (w === undefined ? '' : `<g id="k${i}" role="img" aria-label="Trick ${i + 1}: ${WHO[w]}">${rect(x, y, z, z, w % 2 ? C.gold : '#6fb4dc', 6)}${head(w, x + z / 2, y + z / 2, z * .405)}</g>`); }
+      const [x, y] = L.tile(0), n = `Tricks: you ${g.tricks[0]}, them ${g.tricks[1]}`;
+      s += learn ? text(x, y + 48, n, 16) : text(mx, by + 70, n, 16, { a: 'middle' });
+      if (wait) s += button('{"u":"next"}', bx + bw - (wide ? 104 : 170), by + 2, wide ? 104 : 170, 52, 'Next', { main: 1 });
+      else if (learn && mine && g.phase === 'play') s += ask(bx + bw - (wide ? 104 : 170), by + 5, wide ? 104 : 170);
     }
+    s += '</g>';
     // your hand
-    const hand = arrange(g.hands[0], T), n = hand.length, room = Math.min(362, W - side - 28), step = n > 1 ? Math.min(73, (room - 70) / (n - 1)) : 0, x0 = cx - (step * (n - 1) + 70) / 2;
-    const ok = mine && !ui.view ? E.actions(g).filter(a => a.t === 'play' || a.t === 'discard') : [];
-    const sit = g.out === 0;
-    hand.forEach((c, i) => { const a = ok.find(b => b.c === c); s += card(c, x0 + i * step, handY + (a && ok.length < n ? -8 : 0), 70, { t: T, a: a && JSON.stringify(a), dim: sit || ok.length > 0 && !a }); });
-    const tag = sit ? 'Goose is going alone, so you sit out' : g.dealer === 0 ? 'You are the dealer' : '';
-    if (tag && !wide && !(mine && g.phase.startsWith('bid'))) s += text(cx, handY - 12, tag, 14, { a: 'middle', f: '#ffd9a8' });
-    else if (tag && wide) s += text(mx, H - 20, tag, 14, { a: 'middle', f: '#ffd9a8' });
-    return { box, svg: s + overlay(g, ui, W, H, wide) };
+    const sit = g.out === 0, soon = learn && g.phase === 'bid1';
+    L.cards.forEach(c => { const b = L.hand[c]; s += card(c, b.x, b.y, 70, { id: 'h' + c, t: soon ? g.up / 6 | 0 : T_, may: soon, a: b.a && JSON.stringify(b.a), dim: sit || L.ok.length > 0 && !b.a, ring: !!pick && pick.c === c }); });
+    if (sit) { const tag = 'Goose is going alone, so you sit out'; s += wide ? text(mx, H - 62, tag, 14, { a: 'middle', f: '#ffd9a8' }) : learn ? '' : text(cx, handY - 12, tag, 14, { a: 'middle', f: '#ffd9a8' }); }
+    return { box, svg: s + '<g id="fx"></g>' + overlay(g, ui, W, H, wide) };
   }
   function arrange(hand, t) { // trump first, then the other suits, colors apart where possible
     const suits = [0, 1, 2, 3].sort((a, b) => (b === t) - (a === t)), v = c => { const s = E.suitOf(c, t); return suits.indexOf(s) * 100 - (s === t ? E.power(c, t, t) : c % 6); };
     return hand.slice().sort((a, b) => v(a) - v(b));
   }
-  return { draw, name, prompt, verdict, WHO, SUIT, size };
+  return { draw, lay, intro, waits, card, banner, name, prompt, verdict, record, WHO, SUIT, ONE, LONG, size };
+})();
+</script>
+<script>
+/* Works out what should move between one picture and the next. No page code in here.
+   plan(a, b, A, B) returns { ms, tracks, hold }; hold means wait for it before choosing. A track moves something drawn (id) or a passing copy (svg).
+   Frames: k = moment from 0 to 1, tx/ty/sx/sy = place and size on the board, o = opacity. */
+const M = (() => {
+  const SLOW = 'cubic-bezier(.3,.7,.3,1)', IN = 'cubic-bezier(.5,0,.8,.5)', LINE = 'linear';
+  const fly = (B, x, k, o = 1, turn = 1) => { const s = x.w / B.w; return { k, tx: x.x + x.w / 2 * (1 - turn) - s * turn * B.x, ty: x.y - s * B.y, sx: s * turn, sy: s, o }; };
+  const pop = (cx, cy, k, s, o = 1, dy = 0) => ({ k, tx: cx * (1 - s), ty: cy * (1 - s) + dy, sx: s, sy: s, o });
+  const dealId = g => [g.up, ...g.kitty].join();
+
+  function plan(a, b, A, B) {
+    const tracks = [], add = (at, ms, ease, f, what) => { tracks.push({ at, ms, ease, f, ...what }); };
+    const done = () => ({ tracks, ms: tracks.reduce((m, t) => Math.max(m, t.at + t.ms), 0) });
+    const seat = (L, p) => L.stack(p, 0, 1), copy = (c, x, t, rot) => D.card(c, x.x, x.y, x.w, { t, rot });
+    const pops = (id, cx, cy, at, from = .5, ms = 200) => add(at, ms, SLOW, [pop(cx, cy, 0, from, 0), pop(cx, cy, 1, 1)], { id });
+    if (!a || dealId(a) !== dealId(b)) { // a new hand
+      if (b.phase !== 'bid1') return done();
+      let t0 = 0;
+      if (a && a.dealer !== b.dealer) { // the DEALER tag goes round to the next player
+        const [x, y] = A.puck, [u, v] = B.puck; t0 = 420;
+        add(0, 480, SLOW, [{ k: 0, tx: x - u, ty: y - v, sx: 1, sy: 1, o: 1 }, { k: 1, tx: 0, ty: 0, sx: 1, sy: 1, o: 1 }], { id: 'puck' });
+      }
+      const from = seat(B, b.dealer), gap = 42, end = t0 + 20 * gap + 200;
+      for (let i = 0; i < 5; i++) for (let k = 0; k < 4; k++) {
+        const p = (b.dealer + 1 + k) % 4, at = t0 + (i * 4 + k) * gap;
+        if (p) { const x = B.stack(p, i, 5); add(at, 240, SLOW, [fly(x, from, 0), fly(x, x, 1)], { id: `s${p}_${i}` }); continue; }
+        const c = B.cards[i], x = B.hand[c], turn = end + i * 45, ms = turn + 110 - at; // yours land face down, then turn over
+        add(at, ms, LINE, [fly(x, from, 0), fly(x, x, 240 / ms), fly(x, x, 1 - 110 / ms), fly(x, x, 1, 1, 0)], { svg: copy(-1, x) });
+        add(turn + 110, 130, SLOW, [fly(x, x, 0, 1, 0), fly(x, x, 1)], { id: 'h' + c });
+      }
+      add(end - 60, 370, LINE, [fly(B.up, from, 0), fly(B.up, B.up, .65), fly(B.up, B.up, 1, 1, 0)], { svg: copy(-1, B.up) });
+      add(end + 310, 140, SLOW, [fly(B.up, B.up, 0, 1, 0), fly(B.up, B.up, 1)], { id: 'up' });
+      for (const id of ['cap', 'words']) add(end + 330, 160, LINE, [pop(0, 0, 0, 1, 0), pop(0, 0, 1, 1)], { id });
+      return { ...done(), hold: true };
+    }
+    let t0 = 0;
+    for (const p of [1, 2, 3]) if (b.says[p] && b.says[p] !== a.says[p]) pops('say' + p, B.spots[p][0] + (p === 2 ? 52 : 0), B.spots[p][1] + (p === 2 ? 44 : -94), 0);
+    if (a.phase === 'bid1' && b.phase === 'bid2') { // turned down
+      add(0, 160, LINE, [fly(B.up, B.up, 0), fly(B.up, B.up, 1, 1, 0)], { svg: copy(b.up, B.up) });
+      add(160, 180, SLOW, [fly(B.up, B.up, 0, 1, 0), fly(B.up, B.up, 1)], { id: 'down' });
+    }
+    if (a.phase === 'discard' && b.phase === 'play') { // the dealer takes the card and drops another
+      if (b.dealer) {
+        const x = seat(B, b.dealer);
+        add(0, 380, SLOW, [fly(B.up, B.up, 0), fly(B.up, x, 1)], { svg: copy(b.up, B.up, b.trump) });
+        add(380, 420, SLOW, [fly(x, x, 0), fly(x, { x: B.up.x + 18, y: B.up.y + 26, w: 28 }, .7), fly(x, { x: B.up.x + 18, y: B.up.y + 26, w: 28 }, 1, 0)], { svg: copy(-1, x) }); t0 = 800;
+      } else { const c = b.buried, x = A.hand[c]; if (x) add(0, 420, SLOW, [fly(x, x, 0), fly(x, { ...B.up, w: 50 }, .7), fly(x, { ...B.up, w: 40 }, 1, 0)], { svg: copy(c, x, b.trump) }); t0 = 420; }
+      if (B.learn) pops('strip', B.cx, B.cy, t0, .9, 260);
+    }
+    const mine = Object.keys(B.hand).map(Number); // your cards slide along to close a gap or make room
+    for (const c of mine) {
+      const x = B.hand[c], o = A.hand[c];
+      if (!o) { if (c === b.up) add(0, 460, SLOW, [fly(x, B.up, 0), fly(x, x, 1)], { id: 'h' + c }); }
+      else if (Math.abs(o.x - x.x) > 1 || Math.abs(o.y - x.y) > 1) add(0, 240, SLOW, [fly(x, o, 0), fly(x, x, 1)], { id: 'h' + c });
+    }
+    if (a.trump < 0 && b.trump >= 0) { // announce trump, then tuck it into the corner
+      const [x, y] = [B.badge[0] + 53, 31], ms = 1500, s = .32, late = b.dealer === 0 && b.phase === 'discard' ? 260 : 0;
+      const small = k => ({ k, tx: x - s * B.cx, ty: y - s * B.cy, sx: s, sy: s, o: .4 });
+      add(late, ms, LINE, [pop(B.cx, B.cy, 0, .6, 0), pop(B.cx, B.cy, .1, 1), pop(B.cx, B.cy, .78, 1), small(1)], { svg: D.banner(B, b) });
+      pops('badge', x, y, late + ms - 60, .7);
+      if (B.learn && b.phase === 'play') pops('strip', B.cx, B.cy, ms - 100, .9, 260);
+    }
+    if (b.trick.length > a.trick.length) { // a card is played, from the hand it came from
+      const { p, c } = b.trick.at(-1), x = B.trick(p), n = a.hands[p].length, o = p ? A.stack(p, n - 1, n) : A.hand[c] || x;
+      add(0, 340, SLOW, p ? [fly(x, o, 0, 1, .15), fly(x, x, 1)] : [fly(x, o, 0), fly(x, x, 1)], { id: 't' + p });
+      if (b.phase === 'trickEnd') { const w = B.trick(b.won); add(380, 220, SLOW, [pop(w.x + w.w / 2, w.y + w.w / 1.4, 0, .9, 0), pop(w.x + w.w / 2, w.y + w.w / 1.4, 1, 1)], { id: 'win' }); }
+    }
+    if (a.phase === 'trickEnd' && b.phase !== 'trickEnd') { // the winner gathers the trick in
+      const to = seat(B, a.won), i = b.taken.length - 1, [x, y] = B.tile(i);
+      for (const { p, c } of a.trick) { const o = A.trick(p); add(0, 460, IN, [fly(o, o, 0), fly(o, to, .92), fly(o, to, 1, 0)], { svg: copy(c, o, a.trump, o.rot) }); }
+      pops('k' + i, x + B.z / 2, y + B.z / 2, 400, .3, 260);
+    }
+    if (b.result && !a.result) {
+      const m = B.W / 2, h = B.H / 2, at = 760;
+      add(at, 200, LINE, [pop(m, h, 0, 1, 0), pop(m, h, 1, 1, .62)], { id: 'shade' });
+      add(at, 300, SLOW, [pop(m, h, 0, 1, 0, 40), pop(m, h, 1, 1)], { id: 'sheet' });
+      return { ...done(), hold: true };
+    }
+    return done();
+  }
+  const css = f => `translate(${f.tx.toFixed(2)}px,${f.ty.toFixed(2)}px) scale(${f.sx.toFixed(4)},${f.sy.toFixed(4)})`;
+  return { plan, css };
 })();
 </script>
 <script>
 /* Runs the game: taps, turns, short pauses, and saving on this phone. */
 {
-  const KEY = 'euchre-save', $ = i => document.getElementById(i), svg = $('table'), live = $('live');
-  let g = null, ui = { view: '', alone: false, stick: false, sure: false }, timer = 0, shown = 0;
+  const KEY = 'euchre-save', TALLY = 'euchre-record', $ = i => document.getElementById(i), svg = $('table'), live = $('live');
+  let g = null, was = null, moving = 0, held = 0, timer = 0;
+  let ui = { view: '', alone: false, stick: false, sure: false, learn: false, hint: null, met: '', rec: { w: 0, l: 0, s: 0 } }; // rec: games won, games lost, wins in a row
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const keep = () => ({ g, stick: ui.stick });
+  const keep = () => ({ g, stick: ui.stick, learn: ui.learn });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(keep())); } catch { /* no storage here: the game still plays */ } };
 
+  // Finished games are kept apart from the hand in progress, so starting over never clears them.
+  const tidy = r => { const n = x => Number.isInteger(x) && x > 0 ? x : 0; return { w: n(r?.w), l: n(r?.l), s: n(r?.s) }; };
+  const recall = () => { try { const r = localStorage.getItem(TALLY); if (r) ui.rec = tidy(JSON.parse(r)); } catch { /* keep what we have */ } };
+  function tally() {
+    recall();
+    const won = g.score[0] > g.score[1], r = ui.rec;
+    ui.rec = { w: r.w + (won ? 1 : 0), l: r.l + (won ? 0 : 1), s: won ? r.s + 1 : 0 };
+    try { localStorage.setItem(TALLY, JSON.stringify(ui.rec)); } catch { /* counts until the page closes */ }
+  }
+  const act = a => { const old = g.phase; E.act(g, a); ui.hint = null; if (g.phase === 'over' && old !== 'over') tally(); };
+
   function render() {
-    const was = document.activeElement?.closest?.('#table [data-a]')?.dataset.a;
+    const had = document.activeElement?.closest?.('#table [data-a]')?.dataset.a;
     const d = D.draw(g, ui, innerWidth, innerHeight);
     svg.setAttribute('viewBox', d.box); svg.innerHTML = d.svg;
-    if (was) (Array.from(svg.querySelectorAll('[data-a]')).find(e => e.dataset.a === was) || svg.querySelector('[data-a*=\'"t"\']') || svg.querySelector('[data-a]'))?.focus();
-    const n = g ? g.trick.length : 0;
-    if (n > shown && !still()) { // the new card slides in from whoever played it
-      const p = g.trick[n - 1].p, from = [[0, 150], [-130, 0], [0, -110], [130, 0]][p];
-      $('t' + p)?.animate?.([{ transform: `translate(${from[0]}px,${from[1]}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
-    }
-    shown = n;
+    if (had) (Array.from(svg.querySelectorAll('[data-a]')).find(e => e.dataset.a === had) || svg.querySelector('[data-a*=\'"t"\']') || svg.querySelector('[data-a]'))?.focus();
   }
-  const say = () => { const t = g ? g.result ? Object.values(D.verdict(g)).flat().join('. ') : D.prompt(g) : ''; if (live.textContent !== t) live.textContent = t; };
-  const pause = () => ({ trickEnd: 1250, thrownIn: 1700, discard: 1300 }[g.phase] || (g.trump >= 0 && !g.played.length ? 1200 : 750));
+  // Everything is drawn where it ends up, then made to arrive there from where it was.
+  function move() {
+    const from = was; was = g && JSON.parse(JSON.stringify(g)); moving = held = 0;
+    const fx = $('fx'); if (!g || !fx?.animate || ui.view || still()) return;
+    try {
+      const L = x => D.lay(x, ui, innerWidth, innerHeight), p = M.plan(from, g, from && L(from), L(g));
+      for (const t of p.tracks) {
+        let e = t.id && $(t.id);
+        if (t.svg) { e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.innerHTML = t.svg; e.setAttribute('aria-hidden', 'true'); e.style.pointerEvents = 'none'; fx.append(e); }
+        if (!e) continue;
+        const go = e.animate(t.f.map(f => ({ offset: f.k, transform: M.css(f), opacity: f.o })), { duration: t.ms, delay: t.at, easing: t.ease, fill: t.svg ? 'both' : 'backwards' });
+        if (t.svg) go.onfinish = () => e.remove();
+      }
+      moving = p.ms; if (p.hold) held = performance.now() + p.ms;
+    } catch (x) { fx.innerHTML = ''; console.error(x); } // the picture is already right without the movement
+  }
+  const say = () => { const t = g ? g.result ? Object.values(D.verdict(g)).flat().join('. ') : D.prompt(g) + (ui.learn ? '. ' + (ui.hint ? ui.hint.say : T.tip(g, D.intro(g, ui))) : '') : ''; if (live.textContent !== t) live.textContent = t; };
+  const pause = () => Math.max({ trickEnd: 1600, thrownIn: ui.learn ? 3400 : 1700, discard: 1300 }[g.phase] || (ui.learn ? 1500 : 850), moving + (ui.learn ? 900 : 350));
 
   function step() { // one move by the table or a computer player
     clearTimeout(timer); timer = 0;
     if (!g || ui.view) return;
-    if (g.phase === 'trickEnd') E.act(g, { t: 'collect' });
-    else if (g.phase === 'thrownIn') E.act(g, { t: 'next' });
-    else if (g.turn !== 0 && ['bid1', 'bid2', 'discard', 'play'].includes(g.phase)) E.act(g, E.choose(g));
+    if (D.intro(g, ui)) ui.met = g.up + '-' + g.hand;
+    else if (g.phase === 'trickEnd') act({ t: 'collect' });
+    else if (g.phase === 'thrownIn') act({ t: 'next' });
+    else if (g.turn !== 0 && ['bid1', 'bid2', 'discard', 'play'].includes(g.phase)) act(E.choose(g));
     else return;
     go();
   }
   function go() {
-    save(); render(); say(); clearTimeout(timer); timer = 0;
-    if (!g || ui.view || g.phase === 'handEnd' || g.phase === 'over') return;
+    save(); render(); move(); say(); clearTimeout(timer); timer = 0;
+    if (!g || ui.view || g.phase === 'handEnd' || g.phase === 'over' || D.waits(g, ui)) return;
     if (g.phase === 'trickEnd' || g.phase === 'thrownIn' || g.turn !== 0) timer = setTimeout(step, pause());
   }
-  const fresh = () => { g = E.newGame({ stick: ui.stick }); ui.alone = false; ui.view = ''; };
+  const fresh = () => { g = E.newGame({ stick: ui.stick }); ui.alone = false; ui.view = ''; ui.hint = null; ui.met = ''; was = null; };
   const does = {
-    deal: fresh, new: fresh,
+    deal() { ui.learn = false; fresh(); }, new: fresh,
+    learn() { ui.learn = !g || !ui.learn; ui.hint = null; if (!g) fresh(); },
+    hint() { ui.hint = T.hint(g); },
     help() { ui.from = ui.view; ui.view = 'help'; },
     menu() { ui.view = 'menu'; ui.sure = false; },
     back() { ui.view = ui.view === 'help' && ui.from === 'menu' ? 'menu' : ''; ui.from = ''; ui.sure = false; },
@@ -509,10 +778,12 @@ const D = (() => {
   };
   function press(e) {
     const b = e.target.closest('[data-a]');
-    if (!b) { if (timer) step(); return; } // a tap on the table skips the pause
+    if (!b) { if (timer || g && !ui.view && D.waits(g, ui)) step(); return; } // a tap on the table skips the pause
     const a = JSON.parse(b.dataset.a);
+    if ((a.t || a.u === 'new') && performance.now() < held) { held = 0; render(); return; } // not all on the table yet: show it at once, choose nothing
+    if (a.u === 'next') return step();
     if (a.u) does[a.u]();
-    else if (E.actions(g).some(x => x.t === a.t)) { E.act(g, a); ui.alone = false; }
+    else if (E.actions(g).some(x => x.t === a.t)) { act(a); ui.alone = false; }
     go();
   }
   svg.addEventListener('click', press);
@@ -521,12 +792,13 @@ const D = (() => {
 
   function boot(d) {
     if (!d || !d.g) { try { d = JSON.parse(localStorage.getItem(KEY)); } catch { d = null; } }
-    if (d) { ui.stick = !!d.stick; if (d.g && d.g.v === 1 && d.g.phase !== 'over') g = d.g; }
-    shown = g ? g.trick.length : 0;
+    recall(); if (d?.rec && !ui.rec.w && !ui.rec.l) ui.rec = tidy(d.rec);
+    if (d) { ui.stick = !!d.stick; ui.learn = !!d.learn; if (d.g && d.g.v === 1 && d.g.phase !== 'over') g = d.g; }
+    was = g && JSON.parse(JSON.stringify(g)); // nothing moves when a hand is picked up again
     go();
   }
   const hot = window.claude?.hot;
-  hot?.snapshot?.(keep);
+  hot?.snapshot?.(() => ({ ...keep(), rec: ui.rec }));
   if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 }
 </script>
