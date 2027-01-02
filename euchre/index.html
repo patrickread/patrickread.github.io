@@ -448,7 +448,7 @@ const D = (() => {
     ['Playing', 'Follow the suit that was led if you can. The highest trump takes the trick, or else the highest card of that suit.'],
     ['Points', 'Call trump and take 3 or 4 tricks for 1 point, or all 5 for 2. Going alone, all 5 are worth 4. Take fewer than 3 and the other side gets 2.']];
 
-  function sheet(W, H, h, body) { const w = Math.min(358, W - 24), x = (W - w) / 2, y = Math.max(8, (H - h) / 2); return rect(0, 0, W, H, '#1d0706', 0, 'id="shade" opacity=".62"') + `<g id="sheet">${rect(x, y, w, h, C.cream, 14)}${body(x, y, w)}</g>`; }
+  function sheet(W, H, h, body, most = 358) { const w = Math.min(most, W - 24), x = (W - w) / 2, y = Math.max(8, (H - h) / 2); return rect(0, 0, W, H, '#1d0706', 0, 'id="shade" opacity=".62"') + `<g id="sheet">${rect(x, y, w, h, C.cream, 14)}${body(x, y, w)}</g>`; }
   function overlay(g, ui, W, H, wide) {
     if (ui.view === 'help') {
       if (wide) return sheet2(W, H);
@@ -458,14 +458,18 @@ const D = (() => {
         return s + button('{"u":"back"}', x + 18, y + 490, w - 36, 46, 'Got it', { main: 1 });
       });
     }
-    if (ui.view === 'menu') return sheet(W, H, 390, (x, y, w) => text(x + 18, y + 40, 'Menu', 25, { big: 1, f: C.ink })
-      + text(x + w - 18, y + 38, record(ui.rec) || 'No finished games yet', 16, { a: 'end', f: C.ink })
-      + button('{"u":"back"}', x + 18, y + 58, w - 36, 48, 'Keep playing', { main: 1 })
-      + button('{"u":"help"}', x + 18, y + 116, w - 36, 48, 'How to play', { quiet: 1 })
-      + button('{"u":"learn"}', x + 18, y + 174, w - 36, 48, `Beginner mode: ${ui.learn ? 'on' : 'off'}`, { quiet: 1 })
-      + button('{"u":"stick"}', x + 18, y + 232, w - 36, 48, `Dealer must name trump: ${ui.stick ? 'on' : 'off'}`, { quiet: 1, z: 17 })
-      + button('{"u":"over"}', x + 18, y + 290, w - 36, 48, ui.sure ? 'Tap again to start over' : 'Start over', { quiet: 1 })
-      + text(x + w / 2, y + 366, 'Starting over doesn’t count as a loss.', 15, { a: 'middle', f: C.ink }));
+    if (ui.view === 'menu') return sheet(W, H, wide ? 294 : 468, (x, y, w) => { // one column, or two when the phone is on its side
+      const bw = wide ? (w - 46) / 2 : w - 36, at = i => [x + 18 + (wide ? i % 2 * (bw + 10) : 0), y + 82 + (wide ? i >> 1 : i) * 58, bw, 48];
+      return text(x + 18, y + 40, 'Menu', 25, { big: 1, f: C.ink }) + text(x + 18, y + 66, record(ui.rec) || 'No finished games yet', 16, { f: C.ink })
+        + tap('{"u":"back"}', 'Close menu', rect(x + w - 56, y + 8, 48, 48, C.cream, 9) + `<path d="M${x + w - 41} ${y + 23}l18 18m0 -18l-18 18" stroke="${C.ink}" stroke-width="3.5" stroke-linecap="round"/>`)
+        + button('{"u":"back"}', ...at(0), 'Keep playing', { main: 1 })
+        + button('{"u":"home"}', ...at(1), 'Home screen', { quiet: 1 })
+        + button('{"u":"help"}', ...at(2), 'How to play', { quiet: 1 })
+        + button('{"u":"learn"}', ...at(3), `Beginner mode: ${ui.learn ? 'on' : 'off'}`, { quiet: 1 })
+        + button('{"u":"stick"}', ...at(4), `Dealer must name trump: ${ui.stick ? 'on' : 'off'}`, { quiet: 1, z: 17 })
+        + button('{"u":"over"}', ...at(5), ui.sure ? 'Tap again to start over' : 'Start over', { quiet: 1 })
+        + text(x + w / 2, y + (wide ? 276 : 450), 'Starting over doesn’t count as a loss.', 15, { a: 'middle', f: C.ink });
+    }, wide ? 620 : 358);
     if (g.phase === 'handEnd' || g.phase === 'over') {
       const v = verdict(g), more = [ui.learn && T.points(g), g.phase === 'over' && record(ui.rec), g.phase === 'over' && streak(ui.rec)].filter(Boolean);
       const lines = [...v.lines, ...more].flatMap(l => flow(l, 17, Math.min(358, W - 24) - 40)), h = 196 + lines.length * 22;
@@ -487,8 +491,12 @@ const D = (() => {
     return s + button('{"u":"back"}', x + w / 2 + 6, y + h - 60, w / 2 - 24, 46, 'Got it', { main: 1 });
   }
 
-  function cover(W, H, wide, ui) { // the first screen: the barn with its painted quilt block
-    const won = record(ui.rec), gy = wide ? H - 74 : H - 270, k = Math.min(wide ? .92 : 1.12, (gy - (wide ? 20 : won ? 134 : 110)) / 300, W / 370), bx = wide ? W * .31 : W / 2;
+  function plate(x, y, r) { // games won and lost so far, always on the home screen
+    const half = (n, one, many, mx, f) => text(mx, y + 35, n, 30, { big: 1, f, a: 'middle' }) + text(mx, y + 55, n === 1 ? one : many, 17, { w: 700, f: C.ink, a: 'middle' });
+    return `<g role="img" aria-label="Your record: ${count(r.w, 'win', 'wins')}, ${count(r.l, 'loss', 'losses')}">${rect(x - 110, y, 220, 64, C.cream, 10, `stroke="${C.deep}" stroke-width="2.5"`)}${rect(x - 1, y + 12, 2, 40, '#c9b48f')}${half(r.w, 'win', 'wins', x - 55, C.blue2)}${half(r.l, 'loss', 'losses', x + 55, C.cardRed)}</g>`;
+  }
+  function cover(W, H, wide, ui, g) { // the home screen: the barn with its painted quilt block
+    const gy = wide ? H - 74 : H - 270, k = Math.min(wide ? .92 : 1.12, (gy - (wide ? 20 : 162)) / 300, W / 370), bx = wide ? W * .31 : W / 2;
     let s = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f7c873"/><stop offset="1" stop-color="#fbe9c4"/></linearGradient></defs>` + rect(0, 0, W, H, 'url(#sky)');
     s += `<path d="M0 ${gy - 34}Q${W * .22} ${gy - 80} ${W * .5} ${gy - 40}T${W} ${gy - 58}V${H}H0Z" fill="#e0a94e"/><path d="M0 ${gy - 8}Q${W * .3} ${gy - 34} ${W * .62} ${gy - 12}T${W} ${gy - 20}V${H}H0Z" fill="#c9862f"/>`;
     s += `<g transform="translate(${bx} ${gy}) scale(${k})"><path d="M-138 0H150L166 12H-126Z" fill="#8f5a1c" opacity=".5"/>`
@@ -501,11 +509,11 @@ const D = (() => {
       + `<path d="M-54 -94L-4 -2M-4 -94L-54 -2M4 -94L54 -2M54 -94L4 -2" stroke="${C.cream}" stroke-width="5"/></g>`;
     const ay = wide ? H - 48 : gy + 30, r = wide ? 27 : 33, ax = wide ? W * .31 : W / 2;
     s += [[1, -92], [2, 0], [3, 92]].map(([p, d]) => `<ellipse cx="${ax + d + 6}" cy="${ay + r + 4}" rx="${r}" ry="6" fill="#7a4a12" opacity=".4"/>` + head(p, ax + d, ay, r, C.cream)).join('');
-    const tx = wide ? W * .76 : W / 2, bw = Math.min(300, wide ? W * .4 : W - 48), b = wide ? H * .46 : H - 186;
-    const ty = wide ? H * .28 : Math.max(66, gy - 300 * k - (won ? 46 : 22));
-    s += text(tx, ty, 'Euchre', wide ? 58 : 64, { big: 1, f: C.deep, a: 'middle' });
-    if (wide || won) s += text(tx, ty + (wide ? 34 : 30), won || 'You and Goose against Pig and Cow', 18, { f: C.deep, a: 'middle', w: 700 });
-    return s + button('{"u":"deal"}', tx - bw / 2, b, bw, 54, 'Deal the cards', { main: 1, z: 20 }) + button('{"u":"learn"}', tx - bw / 2, b + 64, bw, 48, 'Play in beginner mode') + button('{"u":"help"}', tx - bw / 2, b + 122, bw, 48, 'How to play', { quiet: 1 });
+    const tx = wide ? W * .76 : W / 2, bw = Math.min(300, wide ? W * .4 : W - 48), b = H - (wide ? 190 : 186);
+    const ty = wide ? 80 : Math.max(66, gy - 300 * k - 84);
+    s += text(tx, ty, 'Euchre', wide ? 58 : 64, { big: 1, f: C.deep, a: 'middle' }) + plate(tx, ty + 16, ui.rec);
+    return s + (g ? button('{"u":"back"}', tx - bw / 2, b, bw, 54, 'Keep playing', { main: 1, z: 20 }) : button('{"u":"deal"}', tx - bw / 2, b, bw, 54, 'Deal the cards', { main: 1, z: 20 }))
+      + button('{"u":"learn"}', tx - bw / 2, b + 64, bw, 48, g ? `Beginner mode: ${ui.learn ? 'on' : 'off'}` : 'Play in beginner mode') + button('{"u":"help"}', tx - bw / 2, b + 122, bw, 48, 'How to play', { quiet: 1 });
   }
 
   function size(W, H, learn) { // choose drawing units so the smallest text and buttons stay big enough
@@ -542,7 +550,7 @@ const D = (() => {
     return rect(L.cx - w / 2, L.cy - 42, w, 84, C.cream, 14, `stroke="${C.gold}" stroke-width="4"`) + suit(g.trump, L.cx - w / 2 + 18, L.cy - 25, 50) + text(L.cx + 32, L.cy - 2, s, 21, { a: 'middle', w: 700, f: C.ink }) + text(L.cx + 32, L.cy + 21, `${WHO[g.maker]} called it${g.alone ? ', alone' : ''}`, 16, { a: 'middle', f: C.ink });
   };
   function draw(g, ui, pw, ph) {
-    if (!g) { const { W, H, wide } = size(pw, ph), box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`; return { box, svg: cover(W, H, wide, ui) + (ui.view === 'help' ? overlay({}, ui, W, H, wide) : '') }; }
+    if (!g || ui.view === 'home' || ui.view === 'help' && ui.from === 'home') { const { W, H, wide } = size(pw, ph), box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`; return { box, svg: cover(W, H, wide, ui, g) + (ui.view === 'help' ? overlay({}, ui, W, H, wide) : '') }; }
     const L = lay(g, ui, pw, ph), { W, H, wide, learn, hh, side, cx, cy, handY, py, top, bottom, spots, bx, bw, by, z, pick } = L, box = `0 0 ${+W.toFixed(1)} ${+H.toFixed(1)}`, T_ = g.trump;
     let s = boards(W, H);
     const qz = Math.min(236, bottom - top + 10);
@@ -745,7 +753,7 @@ const M = (() => {
       moving = p.ms; if (p.hold) held = performance.now() + p.ms;
     } catch (x) { fx.innerHTML = ''; console.error(x); } // the picture is already right without the movement
   }
-  const say = () => { const t = g ? g.result ? Object.values(D.verdict(g)).flat().join('. ') : D.prompt(g) + (ui.learn ? '. ' + (ui.hint ? ui.hint.say : T.tip(g, D.intro(g, ui))) : '') : ''; if (live.textContent !== t) live.textContent = t; };
+  const say = () => { const t = g && ui.view !== 'home' ? g.result ? Object.values(D.verdict(g)).flat().join('. ') : D.prompt(g) + (ui.learn ? '. ' + (ui.hint ? ui.hint.say : T.tip(g, D.intro(g, ui))) : '') : ''; if (live.textContent !== t) live.textContent = t; };
   const pause = () => Math.max({ trickEnd: 1600, thrownIn: ui.learn ? 3400 : 1700, discard: 1300 }[g.phase] || (ui.learn ? 1500 : 850), moving + (ui.learn ? 900 : 350));
 
   function step() { // one move by the table or a computer player
@@ -770,7 +778,8 @@ const M = (() => {
     hint() { ui.hint = T.hint(g); },
     help() { ui.from = ui.view; ui.view = 'help'; },
     menu() { ui.view = 'menu'; ui.sure = false; },
-    back() { ui.view = ui.view === 'help' && ui.from === 'menu' ? 'menu' : ''; ui.from = ''; ui.sure = false; },
+    home() { ui.view = 'home'; },
+    back() { ui.view = ui.view === 'help' && ui.from || ''; ui.from = ''; ui.sure = false; },
     stick() { ui.stick = !ui.stick; if (g) g.stick = ui.stick; },
     alone() { ui.alone = !ui.alone; },
     over() { if (ui.sure) { ui.sure = false; fresh(); } else ui.sure = true; }
